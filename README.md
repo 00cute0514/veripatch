@@ -2,6 +2,9 @@
 
 A local code review workbench for **Future AGI Hacks, Track 02, Engineering at enterprise scale**.
 
+- **Live Demo Video (2m 40s, 1080p)**: [Watch VeriPatch_Demo_1080p.mp4](https://drive.google.com/file/d/18ZXO63GNk--Zj5TY8JCRDn1WI14U3tXc/view?usp=sharing)
+- **Architecture Pitch Deck (10-slide PDF)**: [View VeriPatch_Pitch_Deck.pdf](https://drive.google.com/file/d/1xfFHC0aNg9tadD72CrD1zzlZPa10osvQ/view?usp=sharing)
+
 We deliberately changed a citation in a billing review from line 7 to line 10,007. The patch passed its selected tests, and our first verifier accepted the false citation.
 
 VeriPatch lets an engineer reproduce this failure, inspect the corrected diff, and decide whether to write one file. It runs with no model key. The included commerce project exercises order submission, tenant permissions, payment replay, rounding, and schema versioning. It uses local HTTP services with in-memory state and no payment provider.
