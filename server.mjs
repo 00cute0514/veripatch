@@ -1,0 +1,176 @@
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { base, state, snapshot, sample } from "./engine/workspace.mjs";
+import { index } from "./engine/index.mjs";
+import { decide, newCommerce } from "./engine/approval.mjs";
+import { run } from "./engine/agent.mjs";
+import { remote, telemetry } from "./engine/trace.mjs";
+import { provider } from "./engine/model.mjs";
+import { benchmark } from "./evals/run_benchmark.mjs";
+
+const port = Number(process.env.PORT || 4173),
+  host = "127.0.0.1:" + port;
+const prefix =
+  "/" +
+  (process.env.VP_PREFIX || "")
+    .split("/")
+    .filter(Boolean)
+    .map(encodeURIComponent)
+    .join("/");
+const dist = path.join(base, "web/dist");
+const workspaces = new Map(),
+  reviews = new Map();
+let busy = false;
+const last = path.join(state, "benchmark.json");
+function open(root, commerce = false) {
+  const ws = snapshot(root);
+  if (!commerce && ws.bundled) throw Error("Use a fresh commerce copy.");
+  const key = randomUUID();
+  const db = index(ws);
+  workspaces.set(key, { root: ws.root, commerce });
+  if (workspaces.size > 32) workspaces.delete(workspaces.keys().next().value);
+  return {
+    ...db,
+    key,
+    commerce,
+    name: commerce ? "meridian-commerce" : path.basename(ws.root),
+    provider: provider(),
+    remote,
+    root: ws.root,
+  };
+}
+async function dispatch(input, send) {
+  const { op, key, id, mode, version } = input;
+  const space = workspaces.get(key);
+  if (op === "index") {
+    if (input.fresh === true) return send({ db: open(newCommerce(), true) });
+    if (space) return send({ db: open(space.root, space.commerce) });
+    return send({ db: open(input.directory) });
+  }
+  if (op === "results") {
+    const result = fs.existsSync(last)
+      ? JSON.parse(fs.readFileSync(last, "utf8"))
+      : null;
+    return send({
+      result,
+      stale: result && result.version !== snapshot(sample).version,
+    });
+  }
+  if (op === "decide") {
+    const review = reviews.get(input.traceId);
+    if (!space || !review || review.key !== key)
+      throw Error("Review expired. Run again.");
+    return send({
+      report: await decide(review, space.root, input.action, input.reason),
+    });
+  }
+  if (busy) throw Error("Another review is running.");
+  busy = true;
+  try {
+    if (op === "benchmark") {
+      const result = await benchmark((done) => send({ done }));
+      return send({ result });
+    }
+    if (
+      op === "run" &&
+      space &&
+      ["line", "api", "symbol", "clean"].includes(mode)
+    ) {
+      if (!space.commerce && input.trust !== true)
+        throw Error("Confirm the repository is trusted before running tests.");
+      if (provider() !== "local-deterministic" && input.model !== true)
+        throw Error("Confirm the provider before sending source.");
+      const review = await run({
+        ...space,
+        id,
+        mode,
+        version,
+        emit: (event) => send({ event }),
+      });
+      review.key = key;
+      reviews.set(review.report.traceId, review);
+      if (reviews.size > 32) reviews.delete(reviews.keys().next().value);
+      return send({ report: review.report });
+    }
+    throw Error("Unknown request or expired workspace. Refresh the page.");
+  } finally {
+    busy = false;
+  }
+}
+const server = http.createServer(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+  );
+  if (req.headers.host !== host) {
+    res.writeHead(403).end();
+    return;
+  }
+  const url = req.url.split("?")[0];
+  if (prefix !== "/" && url === prefix) {
+    res.writeHead(302, { location: prefix + "/" }).end();
+    return;
+  }
+  const mount = prefix === "/" ? prefix : prefix + "/";
+  if (!url.startsWith(mount)) {
+    res.writeHead(404).end();
+    return;
+  }
+  const file = url.slice(mount.length) || "index.html";
+  if (req.method === "GET" && /^(index\.html|assets\/[\w.-]+)$/.test(file)) {
+    const type = {
+      ".js": "application/javascript",
+      ".css": "text/css",
+      ".html": "text/html",
+      ".woff2": "font/woff2",
+    }[path.extname(file)];
+    const full = path.join(dist, file);
+    if (!type || !fs.existsSync(full)) {
+      res.writeHead(404).end();
+      return;
+    }
+    res.writeHead(200, { "Content-Type": type + "; charset=utf-8" });
+    fs.createReadStream(full).pipe(res);
+    return;
+  }
+  if (
+    file !== "api" ||
+    req.method !== "POST" ||
+    req.headers.origin !== "http://" + host ||
+    req.headers["x-veripatch"] !== "review" ||
+    req.headers["content-type"] !== "application/json"
+  ) {
+    res.writeHead(403).end();
+    return;
+  }
+  res.setHeader("Content-Type", "application/x-ndjson");
+  const send = (data) => res.write(JSON.stringify(data) + "\n");
+  try {
+    let body = "";
+    req.setEncoding("utf8");
+    for await (const chunk of req) {
+      body += chunk;
+      if (body.length > 8192) throw Error("Request too large.");
+    }
+    await dispatch(JSON.parse(body), send);
+  } catch (e) {
+    send({
+      error:
+        e.code || e instanceof SyntaxError || e instanceof TypeError
+          ? "Invalid request or inaccessible Git repository. Check the path, policy and tools."
+          : e.message.slice(0, 180),
+    });
+  }
+  res.end();
+});
+server.listen(port, "127.0.0.1", () =>
+  console.log("VeriPatch http://" + host + prefix),
+);
+process.on("SIGINT", async () => {
+  server.close();
+  await telemetry.shutdown();
+});
