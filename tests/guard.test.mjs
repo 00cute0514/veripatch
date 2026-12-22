@@ -14,7 +14,57 @@ import { index } from "../engine/index.mjs";
 import { plan, verify } from "../engine/proposal.mjs";
 import { decide, newCommerce } from "../engine/approval.mjs";
 import { run } from "../engine/agent.mjs";
-import { compare } from "../evals/compare.mjs";
+import { compare, saveComparison } from "../evals/compare.mjs";
+import { diffRows } from "../web/diff.mjs";
+
+test("standalone comparison creates its output directory", (t) => {
+  const root = scratch();
+  t.after(() => dispose(root));
+  const file = path.join(root, ".veripatch", "comparison.json");
+  saveComparison(file);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), compare());
+});
+
+test("a one-line external file without a newline keeps both diff numbers", (t) => {
+  const root = scratch();
+  t.after(() => dispose(root));
+  git(root, "init", "-q");
+  git(
+    root,
+    "-c",
+    "user.name=Team NoA",
+    "-c",
+    "user.email=team-noa@users.noreply.github.com",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-qm",
+    "Empty baseline",
+    "--allow-empty",
+  );
+  fs.writeFileSync(
+    path.join(root, "value.js"),
+    "export const equal = (a,b) => a == b",
+  );
+  const ws = snapshot(root);
+  const rows = diffRows(plan(ws, index(ws).findings[0]).expected.diff);
+  assert.deepEqual(
+    rows.map((r) => [r.text[0], r.number]),
+    [
+      ["@", undefined],
+      ["-", 1],
+      ["\\", undefined],
+      ["+", 1],
+      ["\\", undefined],
+    ],
+  );
+  const diff =
+    "--- a\n+++ b\n@@ -4,2 +5,3 @@\n-x\n+y\n+z\n c\n@@ -9 +11 @@\n-d\n+e\n";
+  assert.deepEqual(
+    diffRows(diff).map((r) => r.number),
+    [undefined, 4, 5, 6, 7, undefined, 9, 11],
+  );
+});
 
 test("verifier rejects unsupported lines, symbols and APIs but accepts controls", () => {
   const { total, v1, v2, controls } = compare();
@@ -76,12 +126,25 @@ test("recheck precedes tests, refusal is final, approval checks drift and replay
   const third = await review(root);
   fs.appendFileSync(path.join(root, ".veripatch.policy.yaml"), "\n");
   await assert.rejects(decide(third, root, "approve"), /changed/);
+  assert.equal(third.report.status, "closed");
+  await assert.rejects(decide(third, root, "approve"), /closed/);
   assert.equal(index(snapshot(root)).findings.length, 11);
   const spans = fs
     .readFileSync(path.join(state, "traces.jsonl"), "utf8")
     .trim()
     .split("\n")
-    .flatMap((line) => JSON.parse(line).resourceSpans[0].scopeSpans[0].spans)
+    .flatMap((line) => {
+      const { resource, scopeSpans } = JSON.parse(line).resourceSpans[0];
+      const rows = scopeSpans[0].spans;
+      if (rows.some((s) => s.traceId === first.report.traceId)) {
+        const service = resource.attributes.find(
+          (a) => a.key === "service.name",
+        );
+        assert.equal(service.value.stringValue, "veripatch-agent");
+        assert.doesNotMatch(line, /[a-z]:\\|node\.exe/i);
+      }
+      return rows;
+    })
     .filter((s) => s.traceId === first.report.traceId);
   assert.ok(
     spans.some(

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { snapshot, sample } from "../engine/workspace.mjs";
+import { execFileSync } from "node:child_process";
+import { snapshot, sample, interpreter } from "../engine/workspace.mjs";
 import { index, parseJS, parsePython } from "../engine/index.mjs";
 import { plan, verifyV1, stale } from "../engine/proposal.mjs";
 import { suite, summarize } from "../engine/runner.mjs";
@@ -42,6 +43,72 @@ test("no test evidence, timeout and failures cannot pass", () => {
   assert.equal(summarize("", 0, 1).ok, false);
   assert.equal(summarize("3 passed", 124, 3).ok, false);
   assert.equal(summarize("3 passed, 1 failed", 0, 3).ok, false);
+});
+test("Vitest file totals cannot count as tests", () => {
+  const files = " Test Files  1 failed | 2 passed (3)\n";
+  const tests = "      Tests  1 failed | 29 passed (30)\n";
+  assert.deepEqual(summarize(files + tests, 1, 10), {
+    pass: 29,
+    fail: 1,
+    skipped: 0,
+    exit: 1,
+    ms: 10,
+    ok: false,
+  });
+  assert.equal(summarize("Test Files  3 passed (3)", 0, 0).ok, false);
+  assert.equal(
+    summarize("Test Files  3 passed\n Tests  30 passed", 0, 0).pass,
+    30,
+  );
+});
+
+for (const op of ["==", "!="]) {
+  test("None comparison preserves boolean results for " + op, () => {
+    const code =
+      "class Blank:\n    def __eq__(self, other): return True\n" +
+      "def absent(value, fallback):\n    return (value or fallback) " +
+      op +
+      " None\n";
+    const repo = { ...ws, files: new Map([["value.py", Buffer.from(code)]]) };
+    const item = index(repo).findings[0];
+    const p = plan(repo, item);
+    const expected = op === "==" ? "False" : "True";
+    execFileSync(
+      interpreter,
+      [
+        "-I",
+        "-c",
+        p.next +
+          'assert absent("present", None) is ' +
+          expected +
+          "\n" +
+          "assert absent(None, Blank()) is " +
+          expected +
+          "\n" +
+          "assert absent(None, None) is " +
+          (op === "==" ? "True" : "False"),
+      ],
+      { windowsHide: true },
+    );
+    assert.throws(() =>
+      plan(repo, { ...item, after: item.after.replace(/[()]/g, "") }),
+    );
+  });
+}
+
+test("the index distinguishes unsupported files from analysis failures", () => {
+  const files = new Map(
+    ["ok.js", "types.d.ts", "notes.md", "package.json", "bad.py"].map(
+      (file) => [file, Buffer.from(file === "bad.py" ? "def -" : "")],
+    ),
+  );
+  const db = index({ ...ws, files });
+  assert.equal(db.catalog.length, 1);
+  assert.deepEqual(
+    db.excluded.map((x) => x.file),
+    ["types.d.ts", "notes.md", "package.json"],
+  );
+  assert.deepEqual(db.skipped, [{ file: "bad.py", reason: "Invalid syntax" }]);
 });
 test("checkout regression is red before the edit and green only in the copy", async () => {
   const p = plan(ws, db.findings[0]);

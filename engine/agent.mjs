@@ -7,6 +7,8 @@ import { startRun } from "./trace.mjs";
 
 export async function run({
   root,
+  key,
+  model,
   id,
   version,
   commerce = false,
@@ -37,7 +39,9 @@ export async function run({
       }),
     );
     if (version !== ws.version)
-      throw Error("Files changed. Refresh the repository.");
+      throw Object.assign(Error("Files changed. Reindex before reviewing."), {
+        reindex: true,
+      });
     ws.commerce = commerce || ws.bundled;
     const db = await step(
       "AST index",
@@ -45,6 +49,7 @@ export async function run({
       () => index(ws),
       (d) => ({
         parsed: d.catalog.length,
+        excluded: d.excluded.length,
         symbols: d.catalog.reduce((n, f) => n + f.symbols.length, 0),
         skipped: d.skipped.length,
       }),
@@ -87,7 +92,12 @@ export async function run({
         },
         async () => {
           const context = feedback ? plan(ws, item) : p;
-          const candidate = await propose(context, feedback, env);
+          const candidate = await propose(context, feedback, {
+            env,
+            model,
+            key,
+            version,
+          });
           return n === 1 && mode !== "clean"
             ? stale(candidate, mode)
             : candidate;

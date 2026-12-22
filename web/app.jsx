@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
+import { diffRows } from "./diff.mjs";
 import {
   GitBranch,
   GitPullRequest,
@@ -54,7 +55,8 @@ async function api(input, progress = () => {}) {
     buffer = records.pop();
     for (const row of records) {
       last = JSON.parse(row);
-      if (last.error) throw Error(last.error);
+      if (last.error)
+        throw Object.assign(Error(last.error), { reindex: last.reindex });
       progress(last);
     }
   }
@@ -190,8 +192,6 @@ function Code({ text }) {
     );
 }
 function Diff({ r }) {
-  const lines = r.expected.diff.trimEnd().split("\n").slice(2);
-  let line = Number(lines[0].match(/-(\d+)/)?.[1]);
   return (
     <section className="diff">
       <div className="row cap">
@@ -201,7 +201,7 @@ function Diff({ r }) {
         </span>
         <CopyText value={r.expected.diff} />
       </div>
-      {lines.map((v, i) => {
+      {diffRows(r.expected.diff).map(({ text: v, number }, i) => {
         const kind = v[0];
         if (kind === "@")
           return (
@@ -209,7 +209,6 @@ function Diff({ r }) {
               {v}
             </code>
           );
-        const num = kind === "+" ? line - 1 : line++;
         return (
           <code
             className={
@@ -218,7 +217,7 @@ function Diff({ r }) {
             }
             key={i}
           >
-            <span>{num}</span>
+            <span>{number}</span>
             <b>{kind}</b>
             <span>
               <Code text={v.slice(1)} />
@@ -304,6 +303,7 @@ function Results({ r }) {
 }
 function Gate({ r, open, refresh }) {
   const pending = r.status === "pending";
+  const closed = r.status === "closed";
   return (
     <div className="gate">
       <h2>
@@ -311,11 +311,14 @@ function Gate({ r, open, refresh }) {
         Human review
       </h2>
       <h3
-        className={pending ? "amber" : r.status === "blocked" ? "bad" : "blue"}
+        className={
+          pending ? "amber" : closed || r.status === "blocked" ? "bad" : "blue"
+        }
       >
         {
           {
             pending: "Awaiting approval",
+            closed: "Review closed",
             applied: "Patch applied",
             rejected: "Patch rejected",
             blocked: "Write blocked",
@@ -329,6 +332,7 @@ function Gate({ r, open, refresh }) {
           : r.reason ||
             {
               applied: "The working tree now includes this edit.",
+              closed: "Reindex files to check the current source and policy.",
               blocked: !r.policy
                 ? "Check the patch budget, protected test files, API policy or conflicting rules."
                 : "The review needs grounded evidence, a failing baseline and a green rerun.",
@@ -342,8 +346,8 @@ function Gate({ r, open, refresh }) {
       <h4>Change controls</h4>
       <div className="pair">
         Team policy{" "}
-        <b className={r.policy ? "good" : "bad"}>
-          {r.policy ? "Passed" : "Blocked"}
+        <b className={closed ? "amber" : r.policy ? "good" : "bad"}>
+          {closed ? "Stale" : r.policy ? "Passed" : "Blocked"}
         </b>
       </div>
       <div className="pair">
@@ -557,8 +561,8 @@ function Evaluation({ data, run, busy, done, compare }) {
             ))}
           </div>
           <p>
-            Scores cover the final proposal. Tests count complete suites. Open
-            any row for its baseline, rerun and trace ID.
+            Scores cover the final proposal. Each case runs the shared tests and
+            one selected contract. Open a row for both runs and the trace ID.
           </p>
         </>
       )}
@@ -581,13 +585,20 @@ function App() {
   const [reason, setReason] = useState(""),
     [folder, location] = useState(""),
     [trust, setTrust] = useState(false),
-    [model, consent] = useState(false);
+    [model, consent] = useState(null);
   async function task(fn) {
     setBusy(true);
     fail("");
     try {
       await fn();
     } catch (e) {
+      if (e.reindex) {
+        consent(null);
+        setDB((d) => ({ ...d, stale: true }));
+        report((previous) =>
+          previous?.expected ? { ...previous, status: "closed" } : null,
+        );
+      }
       fail(e.message);
       show("");
     } finally {
@@ -596,6 +607,7 @@ function App() {
     }
   }
   function select(f) {
+    consent(null);
     pick(f);
     report(null);
     go("Review");
@@ -606,12 +618,12 @@ function App() {
     setDB(d);
     select(d.findings[0]);
     setTrust(false);
-    consent(false);
     show("");
     if (d.commerce && d.findings.length && d.provider === "local-deterministic")
       await review(d, d.findings[0]);
   }
   async function review(d, f) {
+    consent(null);
     setReason("");
     report(null);
     const res = await api(
@@ -622,7 +634,7 @@ function App() {
         mode,
         version: d.version,
         trust,
-        model,
+        model: d.provider === "local-deterministic" ? null : model,
       },
       (part) => {
         if (part.event) report(part.event);
@@ -709,6 +721,11 @@ function App() {
         <div role="alert">
           <TriangleAlert />
           {error}
+          {db?.stale && (
+            <button disabled={busy} onClick={refresh}>
+              Reindex
+            </button>
+          )}
           <Icon title="Dismiss" icon={X} onClick={() => fail("")} />
         </div>
       )}
@@ -722,8 +739,10 @@ function App() {
               <button onClick={() => show("index")}>
                 <Braces />
                 {db.catalog.length} files / {db.changes.length} changed
-                {db.skipped.length > 0
-                  ? " / " + db.skipped.length + " skipped"
+                {db.excluded.length + db.skipped.length > 0
+                  ? " / " +
+                    (db.excluded.length + db.skipped.length) +
+                    " skipped"
                   : ""}
                 <ChevronRight />
               </button>
@@ -802,7 +821,10 @@ function App() {
                   <button
                     className="primary"
                     disabled={
-                      busy || (!db.commerce && !trust) || (!local && !model)
+                      busy ||
+                      db.stale ||
+                      (!db.commerce && !trust) ||
+                      (!local && !model)
                     }
                     onClick={() => task(() => review(db, item))}
                   >
@@ -825,10 +847,24 @@ function App() {
                   <label>
                     <input
                       type="checkbox"
-                      checked={model}
-                      onChange={(e) => consent(e.target.checked)}
+                      checked={Boolean(model)}
+                      disabled={busy || db.stale}
+                      onChange={(e) =>
+                        consent(
+                          e.target.checked
+                            ? {
+                                key: db.key,
+                                version: db.version,
+                                id: item.id,
+                                provider: db.provider,
+                              }
+                            : null,
+                        )
+                      }
                     />
-                    Send this diff to {db.provider}. Provider fees may apply.
+                    Send the diff, quoted line, declaration, file location,
+                    rule, calls and retry evidence to {db.provider} for this
+                    review. Up to two requests. Fees may apply.
                   </label>
                 )}
                 {r?.expected ? (
@@ -922,8 +958,21 @@ function App() {
         <Sheet title="Source index" close={() => show("")}>
           <p>Git diff against HEAD</p>
           <code>{db.changes.join("\n") || "No tracked changes"}</code>
-          <p>Skipped files</p>
-          <code>{db.skipped.join("\n") || "None"}</code>
+          {[
+            ["Excluded files", db.excluded],
+            ["Analysis failures", db.skipped],
+          ].map(([label, files]) => (
+            <div key={label}>
+              <p>
+                {label} ({files.length})
+              </p>
+              {files.map(({ file, reason }) => (
+                <code key={file}>
+                  {file} / {reason}
+                </code>
+              ))}
+            </div>
+          ))}
           <div className="rule" />
           {db.catalog.map((f) => (
             <details key={f.file}>
@@ -952,7 +1001,7 @@ function App() {
           ))}
         </Sheet>
       )}
-      {dialog === "decision" && (
+      {dialog === "decision" && r?.status === "pending" && (
         <Sheet title="Human approval" close={() => show("")}>
           <h3>{item.title}</h3>
           <code>

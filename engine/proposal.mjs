@@ -13,13 +13,20 @@ export function plan(ws, item) {
     after +
     rows[line - 1].slice(col + before.length);
   const next = rows.join("\n");
-  const parse = (text) =>
-    file.endsWith(".py")
-      ? parsePython({ [file]: text })[file]
-      : parseJS(file, text);
-  const current = parse(source),
-    updated = parse(next);
+  const python = /\.py$/i.test(file);
+  const { current, updated } = python
+    ? parsePython({ current: source, updated: next })
+    : { current: parseJS(file, source), updated: parseJS(file, next) };
   if (!updated) throw Error("Rule produced invalid syntax.");
+  if (python && item.builtin) {
+    const atEdit = (node) => node.line === line && node.col === col;
+    const original = current.nodes.find((n) => atEdit(n) && n.text === before);
+    if (
+      original?.replacement !== after ||
+      !updated.nodes.some((n) => atEdit(n) && n.text === after)
+    )
+      throw Error("Python identity comparison changed structure.");
+  }
   const here = (c) => c.line === line && c.caller === symbol;
   const apis = updated.calls.filter(here).map((c) => c.name);
   const seen = new Set(current.calls.filter(here).map((c) => c.name));

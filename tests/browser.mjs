@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkConsent } from "./consent.mjs";
 const task = await createTaskSpace("VeriPatch browser checks");
 const p = task.page("p1");
 await p.goto("http://127.0.0.1:4173/");
@@ -70,3 +71,4 @@ await p.waitForFunction(() =>
   document.body.innerText.includes("Patch rejected"),
 );
 console.log("Review rejected, no source edit requested");
+await checkConsent(p);

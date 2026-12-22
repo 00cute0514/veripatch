@@ -28,13 +28,17 @@ export function compare() {
     rows,
   };
 }
+export function saveComparison(file) {
+  const comparison = compare();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(comparison, null, 2));
+  return comparison;
+}
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { rows, ...result } = compare();
-  console.table(result);
-  fs.writeFileSync(
+  const { rows, ...result } = saveComparison(
     path.join(state, "comparison.json"),
-    JSON.stringify({ ...result, rows }, null, 2),
   );
+  console.table(result);
   if (result.v2 !== 0 || result.controls !== 12 || result.total !== 36)
     process.exitCode = 1;
 }

@@ -2,7 +2,7 @@
 
 A local code review workbench for **Future AGI Hacks, Track 02, Engineering at enterprise scale**.
 
-Our first verifier accepted a review that pointed to line 10,007 of a small billing file. The proposed change passed its tests. A reviewer following that citation still could not find the evidence.
+We deliberately changed a citation in a billing review from line 7 to line 10,007. The patch passed its selected tests, and our first verifier accepted the false citation.
 
 VeriPatch lets an engineer reproduce this failure, inspect the corrected diff, and decide whether to write one file. It runs with no model key. The included commerce project exercises order submission, tenant permissions, payment replay, rounding, and schema versioning. It uses local HTTP services with in-memory state and no payment provider.
 
@@ -72,7 +72,7 @@ Node runs the agent and local HTTP server. React and Vite serve a bundled UI wit
 
 ### Team rules and external repositories
 
-Use the repository selector to enter the absolute path of a trusted Git root with a commit. View imports, exports, declarations, calls, skipped files, and tracked changes in the source index. Non-ignored untracked files are indexed too. The built-in rules suggest strict JavaScript equality and Python identity checks against None. Rules in [the sample policy](sample-enterprise-repo/.veripatch.policy.yaml) match named AST expressions. The exact replacements are supplied by the team. For example, this is a rule for the sample pricing function.
+Use the repository selector to enter the absolute path of a trusted Git root with a commit. The source index lists imports, exports, declarations, calls and tracked changes. It counts excluded files and analysis failures separately and gives a reason for each. The snapshot includes non-ignored untracked files. The built-in rules suggest strict JavaScript equality and Python identity checks against None. Rules in [the sample policy](sample-enterprise-repo/.veripatch.policy.yaml) match named AST expressions. The team supplies the replacements. This rule targets the sample pricing function.
 
 ```yaml
 protected: [billing]
@@ -92,13 +92,15 @@ Use an optional `file` field to restrict a rule to one relative path. Link repor
 Run this on a trusted single-user machine. The loopback server checks Host and Origin, requires a custom request header, and serves only the built app and its API. Set `PORT` or `VP_PREFIX` to change the port or mount path. The service has no multi-user identity system.
 
 - Test copies protect the selected working tree from ordinary test writes. **Tests execute with your OS permissions.** A copy does not isolate the network, other files, or processes. Never run untrusted checkouts. Use an external VM for those. The runner omits common credential files and provider variables. Its offline npm flag does not block network calls made by a test.
-- The runner uses `npm test` for a root package or `python -m pytest -q` otherwise. It expects recognizable Node TAP, Node summary, Vitest-style counts, or pytest counts. It does not copy node_modules or install project dependencies. Use self-contained tests or supply dependencies in the runner environment. Missing coverage, unsupported output or a timeout fails closed. Counts alone cannot establish test identity.
-- The snapshot covers up to 5,000 files and 64 MiB. Symlinks and submodules are unsupported. The index skips declaration files, unsupported extensions, parse failures and source files larger than 1 MB. A clean queue means only that no supported rule matched.
+- The runner uses `npm test` for a root package or `python -m pytest -q` otherwise. It reads Node TAP, Node summary, Vitest test counts and pytest counts. A Vitest file total alone cannot qualify a patch. A timeout or a rerun with no recognized passing tests blocks approval. The runner does not measure coverage or verify test identities. It does not copy node_modules or install dependencies. Use self-contained tests or supply dependencies in the runner environment.
+- The snapshot covers up to 5,000 files and 64 MiB. Symlinks and submodules are unsupported. Among snapshot files, the index excludes TypeScript declarations and extensions outside JavaScript, TypeScript and Python. Analysis failures include invalid syntax, invalid UTF-8 and source files over 1 MB. A clean queue means only that no supported rule matched.
 - Review one file at a time. Reindex after other writers change the working tree. Snapshot and immediate file checks limit stale writes. They do not lock out a concurrent editor. Keep the repository under version control.
 
 ## What the evaluation caught
 
-The [first run](evidence/v1.json) passed all twelve patched suites, yet three line claims and six API or symbol claims were wrong. The quote-only verifier could find the right words anywhere in the file. We added line anchoring and symbol and call checks. In the [updated run](evidence/v2.json), nine proposals needed a second attempt and three clean controls passed directly. Each final comparison scored 12 of 12. The later build includes an extra HTTP integration test.
+In our [first controlled evaluation](evidence/v1.json), we deliberately injected nine incorrect citations into twelve reviews. We changed three line numbers, three API names and three symbols. The other three reviews served as clean controls. All twelve patches passed the shared tests and their selected contract. The quote-only verifier accepted every injected error because the quoted text still appeared in the file.
+
+We added line, symbol and call checks. In the [updated run](evidence/v2.json), nine proposals needed a second attempt and three clean controls passed directly. Each final comparison scored 12 of 12. Each case ran 13 shared tests, including the new HTTP integration test, plus one selected contract. In an interactive commerce copy, reviews also rerun contracts for earlier repairs.
 
 To isolate the verifier change, `npm run compare` replays the same 36 mutations and 12 clean controls through both verifier functions. The [recorded comparison](evidence/comparison.json) shows 36 unsupported acceptances in v1 and zero in v2. The old verifier is retained for measurement only as a standalone decision. The live gate always applies v2.
 
@@ -119,9 +121,9 @@ The benchmark covers the supplied rules and injected mistakes. It does not estim
 
 ## Optional providers and telemetry
 
-- By default, the planner and proposer use deterministic AST edits. With a provider configured, the UI asks before sending a proposed diff and limited source context for structured review. The model can reconstruct the proposal or abstain. It cannot choose a different edit. Set `VP_MODEL` to the model served by your chosen provider. A provider request may incur fees.
+- By default, the planner and proposer use deterministic AST edits. Set `VP_MODEL` to choose a model when using a provider. Consent covers one review in the selected workspace, at the indexed HEAD and file fingerprint, for one finding and provider. Changing any of these requires fresh consent. Each review can make up to two billable requests. The provider receives the diff, quoted source line, file and line number, declaration signature, rule title and call list. A retry also sends the failed check's reason and verified evidence, including the symbol. The model can reconstruct the proposal or abstain. It cannot choose a different edit.
 - `VP_LOCAL_URL` takes a loopback OpenAI-compatible base ending in `/v1`, such as `http://127.0.0.1:11434/v1`. Otherwise the adapter checks `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, then `GEMINI_API_KEY`. The benchmark always uses the deterministic proposer.
 - [traceAI](https://github.com/future-agi/traceAI) registers the provider. Its synchronous exporter appends one OTLP JSON envelope per span to `.veripatch/traces.jsonl`. With both `FI_API_KEY` and `FI_SECRET_KEY`, the official exporter also batches spans for Future AGI. Use environment variables only. Exported fields contain operation metadata, counts, verdicts and digests. This release was exercised locally without hosted calls.
 - [ai-evaluation](https://github.com/future-agi/ai-evaluation) results are stored at `.veripatch/benchmark.json`. Runtime state and generated working copies are ignored by Git. Keep approved work before cleaning up a copy.
 
-For the optional browser pass, start the offline server at its default URL, run the benchmark, and load [tests/browser.mjs](tests/browser.mjs) through ego-browser nodejs. It checks four views at three viewport sizes and rejects a review in a fresh commerce copy. Finish its task space after inspecting the output.
+For the optional browser pass, start the offline server at its default URL, run the benchmark, and load [tests/browser.mjs](tests/browser.mjs) through ego-browser nodejs. It checks four views at three viewport sizes and rejects a review in a fresh commerce copy. It then starts a separate workbench with a loopback responder to count requests before and after consent on a second finding. Finish its task space after inspecting the output.

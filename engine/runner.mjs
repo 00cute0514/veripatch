@@ -11,7 +11,11 @@ import {
 } from "./workspace.mjs";
 
 export function summarize(output, exit, ms) {
-  const text = output.replace(/\x1b\[[\d;]*m/g, "");
+  const plain = output.replace(/\x1b\[[\d;]*m/g, "");
+  const tests = plain.match(
+    /^[ \t]*Tests[ \t]+(\d+[ \t]+(?:passed|failed|skipped|todo)\b.*)$/m,
+  );
+  const text = tests?.[1] ?? (/^[ \t]*Test Files\b/m.test(plain) ? "" : plain);
   const count = (kind) =>
     Number(
       text.match(new RegExp("(?:# |\\u2139 )" + kind + " (\\d+)\\b"))?.[1] ??

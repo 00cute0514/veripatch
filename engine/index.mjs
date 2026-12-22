@@ -111,15 +111,23 @@ function canonical(text) {
 export function index(ws) {
   const records = {},
     py = Object.create(null),
+    excluded = [],
     skipped = [];
   for (const [file, buf] of ws.files) {
-    if (!/\.(?:[cm]?[jt]sx?|py)$/i.test(file) || file.endsWith(".d.ts"))
-      continue;
-    if (buf.length > 1e6 || !buf.equals(Buffer.from(buf.toString()))) {
-      skipped.push(file);
+    const declaration = /\.d\.[cm]?ts$/i.test(file);
+    if (declaration || !/\.(?:[cm]?[jt]sx?|py)$/i.test(file)) {
+      excluded.push({
+        file,
+        reason: declaration ? "Type declaration" : "Unsupported extension",
+      });
       continue;
     }
-    if (file.endsWith(".py")) py[file] = buf.toString();
+    const oversized = buf.length > 1e6;
+    if (oversized || !buf.equals(Buffer.from(buf.toString()))) {
+      skipped.push({ file, reason: oversized ? "Over 1 MB" : "Invalid UTF-8" });
+      continue;
+    }
+    if (/\.py$/i.test(file)) py[file] = buf.toString();
     else records[file] = parseJS(file, buf.toString());
   }
   if (Object.keys(py).length) Object.assign(records, parsePython(py));
@@ -127,7 +135,7 @@ export function index(ws) {
     catalog = [];
   for (const [file, record] of Object.entries(records)) {
     if (!record) {
-      skipped.push(file);
+      skipped.push({ file, reason: "Invalid syntax" });
       continue;
     }
     const { nodes, ...meta } = record;
@@ -135,7 +143,7 @@ export function index(ws) {
     for (const { symbol, line, col, text: before, replacement } of nodes) {
       const matches = (text, other = before) =>
         text === other ||
-        (!file.endsWith(".py") && canonical(text) === canonical(other));
+        (!/\.py$/i.test(file) && canonical(text) === canonical(other));
       const alreadyApplied = (after) =>
         nodes.some(
           (parent) =>
@@ -152,9 +160,10 @@ export function index(ws) {
           !alreadyApplied(r.after) &&
           (!r.file || r.file === file),
       );
-      if (!rules.length && replacement)
+      const builtin = !rules.length && Boolean(replacement);
+      if (builtin)
         rules.push({
-          title: file.endsWith(".py")
+          title: /\.py$/i.test(file)
             ? "Use identity for None"
             : "Use strict equality",
           after: replacement,
@@ -177,6 +186,7 @@ export function index(ws) {
           16,
         ),
         rule,
+        builtin,
         title,
         file,
         line,
@@ -201,6 +211,7 @@ export function index(ws) {
   return {
     findings,
     catalog,
+    excluded,
     skipped,
     changes: ws.changes,
     head: ws.head,

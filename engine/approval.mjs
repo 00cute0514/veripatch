@@ -96,7 +96,7 @@ export async function decide(review, root, action, reason) {
     );
     return report;
   } catch (error) {
-    if (report.status === "checking") report.status = "blocked";
+    if (report.status === "checking") report.status = "closed";
     throw error;
   }
 }

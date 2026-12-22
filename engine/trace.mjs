@@ -6,6 +6,7 @@ import {
   BatchSpanProcessor,
 } from "@traceai/fi-core";
 import { JsonTraceSerializer } from "@opentelemetry/otlp-transformer";
+import { resourceFromAttributes } from "@opentelemetry/resources";
 import { ROOT_CONTEXT, trace, SpanStatusCode } from "@opentelemetry/api";
 import fs from "node:fs";
 import path from "node:path";
@@ -38,6 +39,7 @@ export const remote = Boolean(
 );
 if (remote) processors.push(new BatchSpanProcessor(createSpanExporter()));
 export const telemetry = register({
+  resource: resourceFromAttributes({ "service.name": "veripatch-agent" }),
   projectName: "VeriPatch",
   projectType: ProjectType.OBSERVE,
   setGlobalTracerProvider: false,

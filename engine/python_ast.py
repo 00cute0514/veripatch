@@ -1,6 +1,20 @@
 import ast
+import copy
 import json
 import sys
+
+def identity_replacement(node):
+    if not (isinstance(node, ast.Compare) and len(node.ops) == 1
+            and isinstance(node.ops[0], (ast.Eq, ast.NotEq))
+            and isinstance(node.comparators[0], ast.Constant)
+            and node.comparators[0].value is None):
+        return None
+    target = copy.deepcopy(node)
+    target.ops[0] = ast.Is() if isinstance(node.ops[0], ast.Eq) else ast.IsNot()
+    text = ast.unparse(target)
+    parsed = ast.parse(text, mode="eval").body
+    return text if ast.dump(parsed) == ast.dump(target) else None
+
 
 def parse(source):
     tree = ast.parse(source)
@@ -35,10 +49,8 @@ def parse(source):
                 line = lines[node.lineno-1].encode()
                 text = line[node.col_offset:node.end_col_offset].decode()
                 col = len(line[:node.col_offset].decode().encode("utf-16-le"))//2
-                default = None
-                if isinstance(node, ast.Compare) and len(node.ops)==1 and isinstance(node.comparators[0],ast.Constant) and node.comparators[0].value is None and isinstance(node.ops[0], (ast.Eq,ast.NotEq)):
-                    default = ast.unparse(node.left) + (" is " if isinstance(node.ops[0],ast.Eq) else " is not ") + "None"
-                nodes.append(dict(symbol=self.parent, line=node.lineno, col=col, text=text, replacement=default))
+                nodes.append(dict(symbol=self.parent, line=node.lineno, col=col, text=text,
+                                  replacement=identity_replacement(node)))
             super().generic_visit(node)
     lines=source.splitlines()
     Visitor().visit(tree)

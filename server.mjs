@@ -11,8 +11,7 @@ import { remote, telemetry } from "./engine/trace.mjs";
 import { provider } from "./engine/model.mjs";
 import { benchmark } from "./evals/run_benchmark.mjs";
 
-const port = Number(process.env.PORT || 4173),
-  host = "127.0.0.1:" + port;
+const port = Number(process.env.PORT || 4173);
 const prefix =
   "/" +
   (process.env.VP_PREFIX || "")
@@ -63,10 +62,17 @@ async function dispatch(input, send) {
   if (op === "decide") {
     const review = reviews.get(input.traceId);
     if (!space || !review || review.key !== key)
-      throw Error("Review expired. Run again.");
-    return send({
-      report: await decide(review, space.root, input.action, input.reason),
-    });
+      throw Object.assign(Error("Review expired. Reindex files."), {
+        reindex: true,
+      });
+    try {
+      return send({
+        report: await decide(review, space.root, input.action, input.reason),
+      });
+    } catch (error) {
+      if (review.report.status !== "pending") error.reindex = true;
+      throw error;
+    }
   }
   if (busy) throw Error("Another review is running.");
   busy = true;
@@ -82,10 +88,10 @@ async function dispatch(input, send) {
     ) {
       if (!space.commerce && input.trust !== true)
         throw Error("Confirm the repository is trusted before running tests.");
-      if (provider() !== "local-deterministic" && input.model !== true)
-        throw Error("Confirm the provider before sending source.");
       const review = await run({
         ...space,
+        key,
+        model: input.model,
         id,
         mode,
         version,
@@ -102,6 +108,7 @@ async function dispatch(input, send) {
   }
 }
 const server = http.createServer(async (req, res) => {
+  const host = "127.0.0.1:" + req.socket.localPort;
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader(
@@ -118,16 +125,21 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   const mount = prefix === "/" ? prefix : prefix + "/";
-  if (!url.startsWith(mount)) {
+  const icon = url === "/favicon.ico" || url === mount + "favicon.ico";
+  if (!icon && !url.startsWith(mount)) {
     res.writeHead(404).end();
     return;
   }
-  const file = url.slice(mount.length) || "index.html";
-  if (req.method === "GET" && /^(index\.html|assets\/[\w.-]+)$/.test(file)) {
+  const file = icon ? "favicon.svg" : url.slice(mount.length) || "index.html";
+  if (
+    req.method === "GET" &&
+    /^(index\.html|favicon\.svg|assets\/[\w.-]+)$/.test(file)
+  ) {
     const type = {
       ".js": "application/javascript",
       ".css": "text/css",
       ".html": "text/html",
+      ".svg": "image/svg+xml",
       ".woff2": "font/woff2",
     }[path.extname(file)];
     const full = path.join(dist, file);
@@ -161,6 +173,7 @@ const server = http.createServer(async (req, res) => {
     await dispatch(JSON.parse(body), send);
   } catch (e) {
     send({
+      reindex: e.reindex,
       error:
         e.code || e instanceof SyntaxError || e instanceof TypeError
           ? "Invalid request or inaccessible Git repository. Check the path, policy and tools."
@@ -170,7 +183,7 @@ const server = http.createServer(async (req, res) => {
   res.end();
 });
 server.listen(port, "127.0.0.1", () =>
-  console.log("VeriPatch http://" + host + prefix),
+  console.log("VeriPatch http://127.0.0.1:" + server.address().port + prefix),
 );
 process.on("SIGINT", async () => {
   server.close();
