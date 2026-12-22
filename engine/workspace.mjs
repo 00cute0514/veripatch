@@ -153,7 +153,7 @@ export function snapshot(directory) {
     prefix,
     changes,
     files,
-    version: hash.update(head).digest("hex"),
+    version: hash.update(bundled ? "sample" : head).digest("hex"),
     rules,
     issues,
     deprecated,

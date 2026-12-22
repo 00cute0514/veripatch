@@ -11,8 +11,9 @@ import {
 } from "./workspace.mjs";
 import { verify } from "./proposal.mjs";
 
-export function newCommerce() {
-  const root = fs.mkdtempSync(path.join(state, "meridian-"));
+export function newCommerce(
+  root = fs.mkdtempSync(path.join(state, "meridian-")),
+) {
   materialize(snapshot(sample), root);
   git(root, "init", "-q", "-b", "main");
   git(root, "config", "core.autocrlf", "false");

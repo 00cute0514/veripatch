@@ -48,8 +48,9 @@ async function review(root, commerce = true) {
     env: { VP_OFFLINE: "1" },
   });
 }
-test("recheck precedes tests, refusal is final, approval checks drift and replays fail", async () => {
-  const root = newCommerce();
+test("recheck precedes tests, refusal is final, approval checks drift and replays fail", async (t) => {
+  const root = newCommerce(scratch());
+  t.after(() => dispose(root));
   const first = await review(root);
   assert.equal(first.report.status, "pending");
   assert.deepEqual(

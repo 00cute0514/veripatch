@@ -1050,3 +1050,24 @@ progress {
     margin-bottom: 10px;
   }
 }
+@media (max-height: 760px) {
+  dialog {
+    padding: 16px 22px;
+  }
+  dialog p {
+    margin: 7px 0;
+  }
+  dialog .rule {
+    margin: 12px 0;
+  }
+  dialog textarea {
+    margin-top: 4px;
+    min-height: 60px;
+  }
+  dialog h3 {
+    margin-top: 12px;
+  }
+  dialog button.wide {
+    margin-top: 12px;
+  }
+}

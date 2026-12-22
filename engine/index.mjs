@@ -133,13 +133,23 @@ export function index(ws) {
     const { nodes, ...meta } = record;
     catalog.push({ file, ...meta });
     for (const { symbol, line, col, text: before, replacement } of nodes) {
-      const matches = (text) =>
-        text === before ||
-        (!file.endsWith(".py") && canonical(text) === canonical(before));
+      const matches = (text, other = before) =>
+        text === other ||
+        (!file.endsWith(".py") && canonical(text) === canonical(other));
+      const alreadyApplied = (after) =>
+        nodes.some(
+          (parent) =>
+            parent.symbol === symbol &&
+            parent.line === line &&
+            parent.col <= col &&
+            parent.col + parent.text.length >= col + before.length &&
+            matches(after, parent.text),
+        );
       const rules = ws.rules.filter(
         (r) =>
           r.symbol === symbol &&
           matches(r.before) &&
+          !alreadyApplied(r.after) &&
           (!r.file || r.file === file),
       );
       if (!rules.length && replacement)

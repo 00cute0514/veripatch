@@ -49,6 +49,6 @@ test("checkout regression is red before the edit and green only in the copy", as
     last = await suite(ws, p, true);
   assert.equal(first.fail, 1);
   assert.ok(last.ok, JSON.stringify(last));
-  assert.equal(last.pass, 13);
+  assert.equal(last.pass, 14);
   assert.equal(ws.version, snapshot(sample).version);
 });
