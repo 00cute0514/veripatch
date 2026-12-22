@@ -1,0 +1,9 @@
+{
+  "name": "meridian-commerce",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-reporter=tap tests/*.test.ts",
+    "contracts": "node --test --test-reporter=tap contracts/*.ts"
+  }
+}

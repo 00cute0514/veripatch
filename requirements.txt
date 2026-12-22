@@ -1,0 +1,2 @@
+ai-evaluation==1.1.0
+pytest==9.2.0

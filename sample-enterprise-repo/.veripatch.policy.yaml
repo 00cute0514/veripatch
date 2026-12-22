@@ -1,0 +1,78 @@
+protected:
+  - auth
+  - billing
+  - migrations
+maxChangedLines: 6
+deprecated:
+  - Math.roundLegacy
+rules:
+  - id: MER-210
+    symbol: rebate
+    title: Round discounts to the nearest cent
+    before: Math.floor(raw / 10000)
+    after: Math.round(raw / 10000)
+  - id: MER-211
+    symbol: payable
+    title: Clamp store credit at zero
+    before: Math.min(0, gross - credit)
+    after: Math.max(0, gross - credit)
+  - id: MER-212
+    symbol: withinLimit
+    title: Accept the exact capture limit
+    before: cents(amount) < cents(cap)
+    after: cents(amount) <= cents(cap)
+  - id: MER-213
+    symbol: refundable
+    title: Allow a full refund
+    before: cents(requested) < cents(balance)
+    after: cents(requested) <= cents(balance)
+  - id: MER-214
+    symbol: isActive
+    title: Expire sessions at the deadline
+    before: actor.expiresAt >= now
+    after: actor.expiresAt > now
+  - id: MER-215
+    symbol: canSettle
+    title: Restore operator settlement rights
+    before: actor.role === 'owner'
+    after: actor.role === 'owner' || actor.role === 'operator'
+  - id: MER-216
+    symbol: refreshDue
+    title: Refresh at the window boundary
+    before: remainingMs < windowMs
+    after: remainingMs <= windowMs
+  - id: MER-217
+    symbol: validQuantity
+    title: Reject empty order lines
+    before: quantity >= 0
+    after: quantity > 0
+  - id: MER-218
+    symbol: canCancel
+    title: Prevent a second cancellation
+    before: order.status !== 'paid'
+    after: order.status === 'draft'
+  - id: MER-219
+    symbol: reserve
+    title: Reserve the last unit
+    before: cents(stock) > requested
+    after: cents(stock) >= requested
+  - id: MER-220
+    symbol: retryDelay
+    title: Cap delivery backoff
+    before: Math.max(ceilingMs, 100 * 2 ** attempt)
+    after: Math.min(ceilingMs, 100 * 2 ** attempt)
+  - id: MER-221
+    symbol: needsUpgrade
+    title: Skip current schema versions
+    before: stored <= target
+    after: stored < target
+issues:
+  - id: SUP-90
+    symbol: rebate
+    before: Math.floor(raw / 10000)
+  - id: SUP-95
+    symbol: canSettle
+    before: actor.role === 'owner'
+  - id: SUP-98
+    symbol: canCancel
+    before: order.status !== 'paid'

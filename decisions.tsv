@@ -1,0 +1,3 @@
+ts	phase	decision	why	evidence	result
+2026-12-22T11:00:49.862Z	frame	Keep the candidate and baseline in separate copies	A failed test must leave the original intact	PRODUCT.md	contract recorded
+2026-12-22T11:03:25.756Z	baseline	Separate contract probes from invariants	Require a failing test before each repair	sample-enterprise-repo/contracts	12 invariants pass and 12 probes fail

@@ -1,0 +1,8 @@
+node_modules/
+.venv/
+dist/
+.veripatch/
+.env*
+*.log
+__pycache__/
+.pytest_cache/
