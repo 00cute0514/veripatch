@@ -554,7 +554,7 @@ function Evaluation({ data, run, busy, done, compare }) {
                 </summary>
                 <div className="data">
                   <code>{r.traceId}</code>
-                  <p>{r.attempts} proposal attempts</p>
+                  <p>{r.attempts} proposal {r.attempts === 1 ? "attempt" : "attempts"}</p>
                   <Results r={r} />
                 </div>
               </details>
