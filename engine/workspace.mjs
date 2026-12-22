@@ -126,6 +126,14 @@ export function snapshot(directory) {
   } = policy;
   if (
     ![rules, issues, deprecated, extra].every(Array.isArray) ||
+    !issues.every(
+      (i) =>
+        i &&
+        typeof i.symbol === "string" &&
+        typeof i.before === "string" &&
+        typeof i.id === "string",
+    ) ||
+    ![...extra, ...deprecated].every((v) => typeof v === "string") ||
     !Number.isSafeInteger(maxChangedLines) ||
     maxChangedLines < 1 ||
     !rules.every(
@@ -140,6 +148,7 @@ export function snapshot(directory) {
   return {
     root,
     bundled,
+    commerce: bundled,
     head,
     prefix,
     changes,

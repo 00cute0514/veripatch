@@ -91,6 +91,23 @@ export function parsePython(sources) {
     ),
   );
 }
+function canonical(text) {
+  const scan = ts.createScanner(
+    ts.ScriptTarget.Latest,
+    true,
+    ts.LanguageVariant.Standard,
+    text,
+  );
+  const tokens = [];
+  for (let k = scan.scan(); k !== ts.SyntaxKind.EndOfFileToken; k = scan.scan())
+    tokens.push([
+      k,
+      k === ts.SyntaxKind.StringLiteral
+        ? scan.getTokenValue()
+        : scan.getTokenText(),
+    ]);
+  return JSON.stringify(tokens);
+}
 export function index(ws) {
   const records = {},
     py = Object.create(null),
@@ -116,10 +133,13 @@ export function index(ws) {
     const { nodes, ...meta } = record;
     catalog.push({ file, ...meta });
     for (const { symbol, line, col, text: before, replacement } of nodes) {
+      const matches = (text) =>
+        text === before ||
+        (!file.endsWith(".py") && canonical(text) === canonical(before));
       const rules = ws.rules.filter(
         (r) =>
-          r.before === before &&
           r.symbol === symbol &&
+          matches(r.before) &&
           (!r.file || r.file === file),
       );
       if (!rules.length && replacement)
@@ -137,7 +157,7 @@ export function index(ws) {
         ...ws.issues.filter(
           (i) =>
             i.symbol === symbol &&
-            i.before === before &&
+            matches(i.before) &&
             (!i.file || i.file === file),
         ),
       ].map((i) => i.id);
