@@ -4,3 +4,4 @@ ts	phase	decision	why	evidence	result
 2026-12-22T11:05:11.059Z	engine	Normalize JS literal tokens when matching policy	Formatting changed the quote style in two rules	tests/engine.test.mjs	12 matches and 3 duplicates
 2026-12-22T11:06:58.953Z	eval	Keep the failed first evaluation	Passing tests did not prove the cited line or symbol	evidence/v1.json	3 incorrect lines and 6 incorrect symbol or API claims accepted
 2026-12-22T11:11:30.900Z	workbench	Bind each decision to a review and repository snapshot	Prevent stale approvals from overwriting work	engine/approval.mjs	compiled
+2026-12-22T11:18:55.232Z	guard	Verify the exact line, enclosing function and proposed call list before tests	Quote lookup missed stale evidence	evidence/comparison.json	0 of 36 bad claims accepted and 12 clean controls retained

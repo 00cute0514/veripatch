@@ -1,0 +1,332 @@
+{
+  "verifier": "v2",
+  "engine": "Future AGI / ai-evaluation",
+  "version": "cf19730ac778b5d408c9d6f8cab0bf254a81cbf83d8728cf19e9353fdc1f2bc7",
+  "at": "2026-12-22T11:16:56.035Z",
+  "rows": [
+    {
+      "rule": "MER-210",
+      "title": "Round discounts to the nearest cent",
+      "mode": "line",
+      "traceId": "ea0fe540893f44e991cf3a08a05de1f1",
+      "attempts": 2,
+      "before": {
+        "exit": 1,
+        "pass": 12,
+        "fail": 1,
+        "skipped": 0,
+        "ms": 532,
+        "ok": false
+      },
+      "after": {
+        "exit": 0,
+        "pass": 13,
+        "fail": 0,
+        "skipped": 0,
+        "ms": 390,
+        "ok": true
+      },
+      "faithfulness": 1,
+      "groundedness": 1,
+      "compliance": 1,
+      "passRate": 1
+    },
+    {
+      "rule": "MER-211",
+      "title": "Clamp store credit at zero",
+      "mode": "api",
+      "traceId": "2357ab675dc24337b8b733b4194963c8",
+      "attempts": 2,
+      "before": {
+        "exit": 1,
+        "pass": 12,
+        "fail": 1,
+        "skipped": 0,
+        "ms": 335,
+        "ok": false
+      },
+      "after": {
+        "exit": 0,
+        "pass": 13,
+        "fail": 0,
+        "skipped": 0,
+        "ms": 421,
+        "ok": true
+      },
+      "faithfulness": 1,
+      "groundedness": 1,
+      "compliance": 1,
+      "passRate": 1
+    },
+    {
+      "rule": "MER-212",
+      "title": "Accept the exact capture limit",
+      "mode": "symbol",
+      "traceId": "d4731110eaa943668dba67652fb0498d",
+      "attempts": 2,
+      "before": {
+        "exit": 1,
+        "pass": 12,
+        "fail": 1,
+        "skipped": 0,
+        "ms": 452,
+        "ok": false
+      },
+      "after": {
+        "exit": 0,
+        "pass": 13,
+        "fail": 0,
+        "skipped": 0,
+        "ms": 476,
+        "ok": true
+      },
+      "faithfulness": 1,
+      "groundedness": 1,
+      "compliance": 1,
+      "passRate": 1
+    },
+    {
+      "rule": "MER-213",
+      "title": "Allow a full refund",
+      "mode": "clean",
+      "traceId": "6d3629727f664891be3b589307505021",
+      "attempts": 1,
+      "before": {
+        "exit": 1,
+        "pass": 12,
+        "fail": 1,
+        "skipped": 0,
+        "ms": 338,
+        "ok": false
+      },
+      "after": {
+        "exit": 0,
+        "pass": 13,
+        "fail": 0,
+        "skipped": 0,
+        "ms": 340,
+        "ok": true
+      },
+      "faithfulness": 1,
+      "groundedness": 1,
+      "compliance": 1,
+      "passRate": 1
+    },
+    {
+      "rule": "MER-214",
+      "title": "Expire sessions at the deadline",
+      "mode": "line",
+      "traceId": "eaf8e899209a46109b8e6b8e27fd54cb",
+      "attempts": 2,
+      "before": {
+        "exit": 1,
+        "pass": 12,
+        "fail": 1,
+        "skipped": 0,
+        "ms": 445,
+        "ok": false
+      },
+      "after": {
+        "exit": 0,
+        "pass": 13,
+        "fail": 0,
+        "skipped": 0,
+        "ms": 385,
+        "ok": true
+      },
+      "faithfulness": 1,
+      "groundedness": 1,
+      "compliance": 1,
+      "passRate": 1
+    },
+    {
+      "rule": "MER-215",
+      "title": "Restore operator settlement rights",
+      "mode": "api",
+      "traceId": "9460f80d3bb045e0aad3bd750693b709",
+      "attempts": 2,
+      "before": {
+        "exit": 1,
+        "pass": 12,
+        "fail": 1,
+        "skipped": 0,
+        "ms": 380,
+        "ok": false
+      },
+      "after": {
+        "exit": 0,
+        "pass": 13,
+        "fail": 0,
+        "skipped": 0,
+        "ms": 331,
+        "ok": true
+      },
+      "faithfulness": 1,
+      "groundedness": 1,
+      "compliance": 1,
+      "passRate": 1
+    },
+    {
+      "rule": "MER-216",
+      "title": "Refresh at the window boundary",
+      "mode": "symbol",
+      "traceId": "71f46ec79221406ab51de95f48b2ed6c",
+      "attempts": 2,
+      "before": {
+        "exit": 1,
+        "pass": 12,
+        "fail": 1,
+        "skipped": 0,
+        "ms": 346,
+        "ok": false
+      },
+      "after": {
+        "exit": 0,
+        "pass": 13,
+        "fail": 0,
+        "skipped": 0,
+        "ms": 346,
+        "ok": true
+      },
+      "faithfulness": 1,
+      "groundedness": 1,
+      "compliance": 1,
+      "passRate": 1
+    },
+    {
+      "rule": "MER-217",
+      "title": "Reject empty order lines",
+      "mode": "clean",
+      "traceId": "de9fc56389024d209de57e5e8d63faee",
+      "attempts": 1,
+      "before": {
+        "exit": 1,
+        "pass": 12,
+        "fail": 1,
+        "skipped": 0,
+        "ms": 353,
+        "ok": false
+      },
+      "after": {
+        "exit": 0,
+        "pass": 13,
+        "fail": 0,
+        "skipped": 0,
+        "ms": 342,
+        "ok": true
+      },
+      "faithfulness": 1,
+      "groundedness": 1,
+      "compliance": 1,
+      "passRate": 1
+    },
+    {
+      "rule": "MER-218",
+      "title": "Prevent a second cancellation",
+      "mode": "line",
+      "traceId": "eb13b8b4f2bd44d2b074f1a430022cc1",
+      "attempts": 2,
+      "before": {
+        "exit": 1,
+        "pass": 12,
+        "fail": 1,
+        "skipped": 0,
+        "ms": 368,
+        "ok": false
+      },
+      "after": {
+        "exit": 0,
+        "pass": 13,
+        "fail": 0,
+        "skipped": 0,
+        "ms": 338,
+        "ok": true
+      },
+      "faithfulness": 1,
+      "groundedness": 1,
+      "compliance": 1,
+      "passRate": 1
+    },
+    {
+      "rule": "MER-219",
+      "title": "Reserve the last unit",
+      "mode": "api",
+      "traceId": "4a0f8bb98a3d443084e594f6dfab0185",
+      "attempts": 2,
+      "before": {
+        "exit": 1,
+        "pass": 12,
+        "fail": 1,
+        "skipped": 0,
+        "ms": 330,
+        "ok": false
+      },
+      "after": {
+        "exit": 0,
+        "pass": 13,
+        "fail": 0,
+        "skipped": 0,
+        "ms": 329,
+        "ok": true
+      },
+      "faithfulness": 1,
+      "groundedness": 1,
+      "compliance": 1,
+      "passRate": 1
+    },
+    {
+      "rule": "MER-220",
+      "title": "Cap delivery backoff",
+      "mode": "symbol",
+      "traceId": "e370ab974cb04f2d95728aa96f6e3206",
+      "attempts": 2,
+      "before": {
+        "exit": 1,
+        "pass": 12,
+        "fail": 1,
+        "skipped": 0,
+        "ms": 347,
+        "ok": false
+      },
+      "after": {
+        "exit": 0,
+        "pass": 13,
+        "fail": 0,
+        "skipped": 0,
+        "ms": 335,
+        "ok": true
+      },
+      "faithfulness": 1,
+      "groundedness": 1,
+      "compliance": 1,
+      "passRate": 1
+    },
+    {
+      "rule": "MER-221",
+      "title": "Skip current schema versions",
+      "mode": "clean",
+      "traceId": "4721768ed98340928312aea92a8d5eff",
+      "attempts": 1,
+      "before": {
+        "exit": 1,
+        "pass": 12,
+        "fail": 1,
+        "skipped": 0,
+        "ms": 451,
+        "ok": false
+      },
+      "after": {
+        "exit": 0,
+        "pass": 13,
+        "fail": 0,
+        "skipped": 0,
+        "ms": 372,
+        "ok": true
+      },
+      "faithfulness": 1,
+      "groundedness": 1,
+      "compliance": 1,
+      "passRate": 1
+    }
+  ]
+}

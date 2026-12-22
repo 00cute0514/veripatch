@@ -424,7 +424,8 @@ function Trace({ r, remote }) {
                 <b
                   className={color}
                   style={{
-                    left: (100 * s.start) / total + "%",
+                    left:
+                      "min(calc(100% - 3px), " + (100 * s.start) / total + "%)",
                     width: (100 * s.ms) / total + "%",
                   }}
                 />
@@ -632,7 +633,8 @@ function App() {
   useEffect(() => {
     task(async () => {
       const previous = await api({ op: "results" });
-      if (!previous.stale) setData(previous.result);
+      if (!previous.stale && previous.result?.verifier === "v2")
+        setData(previous.result);
       compare(previous.comparison);
       await open({ fresh: true });
     });
@@ -961,7 +963,11 @@ function App() {
               ? "Write only to this commerce copy."
               : "This writes to your working tree."}
           </p>
-          <code>{db.root}</code>
+          <code>
+            {db.commerce
+              ? ".veripatch/" + db.root.split(/[\\/]/).at(-1)
+              : db.root}
+          </code>
           <div className="rule" />
           <Results r={r} />
           <p>Trace</p>

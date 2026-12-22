@@ -86,7 +86,8 @@ export async function run({
           feedback: Boolean(feedback),
         },
         async () => {
-          const candidate = await propose(p, feedback, env);
+          const context = feedback ? plan(ws, item) : p;
+          const candidate = await propose(context, feedback, env);
           return n === 1 && mode !== "clean"
             ? stale(candidate, mode)
             : candidate;

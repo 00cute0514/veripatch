@@ -8,7 +8,8 @@ export function provider(env = process.env) {
 }
 export async function propose(p, feedback, env = process.env) {
   const mode = provider(env);
-  const { file, line, quote, symbol, apis, diff } = p.expected;
+  const { file, line, quote, symbol, apis, diff } =
+    feedback?.anchor ?? p.expected;
   if (mode === "local-deterministic")
     return { file, line, quote, symbol, apis, diff };
   const prompt = JSON.stringify({

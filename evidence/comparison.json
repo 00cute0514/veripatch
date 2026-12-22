@@ -1,0 +1,296 @@
+{
+  "total": 36,
+  "v1": 36,
+  "v2": 0,
+  "controls": 12,
+  "rows": [
+    {
+      "rule": "MER-210",
+      "mode": "line",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-210",
+      "mode": "api",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-210",
+      "mode": "symbol",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-210",
+      "mode": "clean",
+      "v1": true,
+      "v2": true
+    },
+    {
+      "rule": "MER-211",
+      "mode": "line",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-211",
+      "mode": "api",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-211",
+      "mode": "symbol",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-211",
+      "mode": "clean",
+      "v1": true,
+      "v2": true
+    },
+    {
+      "rule": "MER-212",
+      "mode": "line",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-212",
+      "mode": "api",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-212",
+      "mode": "symbol",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-212",
+      "mode": "clean",
+      "v1": true,
+      "v2": true
+    },
+    {
+      "rule": "MER-213",
+      "mode": "line",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-213",
+      "mode": "api",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-213",
+      "mode": "symbol",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-213",
+      "mode": "clean",
+      "v1": true,
+      "v2": true
+    },
+    {
+      "rule": "MER-214",
+      "mode": "line",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-214",
+      "mode": "api",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-214",
+      "mode": "symbol",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-214",
+      "mode": "clean",
+      "v1": true,
+      "v2": true
+    },
+    {
+      "rule": "MER-215",
+      "mode": "line",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-215",
+      "mode": "api",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-215",
+      "mode": "symbol",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-215",
+      "mode": "clean",
+      "v1": true,
+      "v2": true
+    },
+    {
+      "rule": "MER-216",
+      "mode": "line",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-216",
+      "mode": "api",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-216",
+      "mode": "symbol",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-216",
+      "mode": "clean",
+      "v1": true,
+      "v2": true
+    },
+    {
+      "rule": "MER-217",
+      "mode": "line",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-217",
+      "mode": "api",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-217",
+      "mode": "symbol",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-217",
+      "mode": "clean",
+      "v1": true,
+      "v2": true
+    },
+    {
+      "rule": "MER-218",
+      "mode": "line",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-218",
+      "mode": "api",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-218",
+      "mode": "symbol",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-218",
+      "mode": "clean",
+      "v1": true,
+      "v2": true
+    },
+    {
+      "rule": "MER-219",
+      "mode": "line",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-219",
+      "mode": "api",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-219",
+      "mode": "symbol",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-219",
+      "mode": "clean",
+      "v1": true,
+      "v2": true
+    },
+    {
+      "rule": "MER-220",
+      "mode": "line",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-220",
+      "mode": "api",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-220",
+      "mode": "symbol",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-220",
+      "mode": "clean",
+      "v1": true,
+      "v2": true
+    },
+    {
+      "rule": "MER-221",
+      "mode": "line",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-221",
+      "mode": "api",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-221",
+      "mode": "symbol",
+      "v1": true,
+      "v2": false
+    },
+    {
+      "rule": "MER-221",
+      "mode": "clean",
+      "v1": true,
+      "v2": true
+    }
+  ]
+}

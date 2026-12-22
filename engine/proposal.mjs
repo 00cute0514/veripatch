@@ -53,7 +53,7 @@ export function plan(ws, item) {
     allowed &&
     !item.conflict &&
     !/(^|\/)(tests?|contracts|__tests__)\//.test(file) &&
-    !/\.(?:spec|test)\./.test(file);
+    !/(^|\/)test_[^/]+\.py$|_test\.py$|\.(?:spec|test)\./.test(file);
   const declaration = current.symbols.find(
     (s) => s.name === symbol && s.line <= line && s.end >= line,
   );
@@ -85,6 +85,27 @@ export function stale(expected, mode) {
   return { ...expected };
 }
 export function verify(p, claim) {
-  const valid = verifyV1(p, claim);
-  return { valid, reason: valid ? "Accepted" : "Context mismatch" };
+  const e = p.expected;
+  const invalid = (reason) => ({ valid: false, reason });
+  if (
+    !claim ||
+    Object.keys(claim).length !== 6 ||
+    Object.keys(claim).some((k) => !Object.hasOwn(e, k))
+  )
+    return invalid("Unexpected proposal fields");
+  if (claim.file !== e.file)
+    return invalid("File does not match the indexed edit");
+  if (
+    claim.line !== e.line ||
+    claim.quote !== e.quote ||
+    p.source.split("\n")[claim.line - 1]?.replace(/\r$/, "") !== claim.quote
+  )
+    return invalid("Line does not match the source anchor");
+  if (claim.symbol !== e.symbol || (!p.declaration && e.symbol !== "<module>"))
+    return invalid("Symbol does not own this line");
+  if (JSON.stringify(claim.apis) !== JSON.stringify(e.apis))
+    return invalid("API is absent from the patched syntax tree");
+  if (!verifyV1(p, claim))
+    return invalid("Diff does not match the planned edit");
+  return { valid: true, reason: "Line, symbol and diff verified" };
 }

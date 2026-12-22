@@ -144,7 +144,7 @@ button {
   justify-content: center;
   font-size: 13px;
   line-height: 1.3;
-  transition: background 0.14s;
+  transition: border-color 0.14s;
 }
 button:hover:not(:disabled),
 summary:hover,
@@ -694,7 +694,7 @@ dialog details p {
 }
 .compare > div > div {
   display: grid;
-  grid-template-columns: 150px 1fr 55px;
+  grid-template-columns: 172px 1fr 55px;
   align-items: center;
   font-size: 13px;
   gap: 12px;
@@ -725,11 +725,11 @@ progress {
   grid-template-columns: minmax(320px, 2.8fr) repeat(5, 1fr);
   font-size: 13px;
   grid-gap: 8px;
-  padding: 11px 16px;
+  padding: 9px 16px;
   align-items: center;
   color: var(--fg);
 }
-.metrics span:first-child {
+.metrics > span:first-child {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -947,7 +947,7 @@ progress {
     flex-wrap: wrap;
   }
   .compare > div > div {
-    grid-template-columns: 125px 1fr 38px;
+    grid-template-columns: 125px 1fr 52px;
     gap: 6px;
   }
   .context {
@@ -990,5 +990,63 @@ progress {
       transform: translateX(38px);
       opacity: 0.4;
     }
+  }
+}
+.trace .track {
+  padding-block: 8px;
+}
+@media (max-height: 760px) and (min-width: 901px) {
+  .trace {
+    padding-block: 15px;
+  }
+  .trace p {
+    margin-block: 6px 10px;
+  }
+  .trace .track {
+    padding-block: 5px;
+  }
+  .detail {
+    padding: 12px;
+    margin-top: 10px;
+  }
+  .detail .pair {
+    padding-block: 3px;
+  }
+  article,
+  .gate {
+    padding-top: 18px;
+  }
+  .gate .rule {
+    margin-block: 15px;
+  }
+  .gate .wide {
+    margin-top: 10px;
+  }
+  .context {
+    margin-block: 6px 14px;
+  }
+  .inspect {
+    margin-top: 15px;
+  }
+  .anchor {
+    padding-block: 6px;
+  }
+  .source {
+    padding-block: 0;
+  }
+}
+@media (min-width: 901px) and (max-height: 760px) {
+  .eval {
+    padding-block: 14px;
+  }
+  .eval p {
+    margin-block: 5px 9px;
+  }
+  .eval .metrics {
+    padding-block: 5px;
+  }
+  .eval .compare {
+    padding-block: 8px;
+    margin-bottom: 10px;
   }
 }

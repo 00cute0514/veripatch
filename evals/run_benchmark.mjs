@@ -105,6 +105,7 @@ export async function benchmark(update = () => {}) {
     ...scores[i],
   }));
   const result = {
+    verifier: "v2",
     engine,
     version: db.version,
     at: new Date().toISOString(),

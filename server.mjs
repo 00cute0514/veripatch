@@ -1,3 +1,4 @@
+import { compare } from "./evals/compare.mjs";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -55,6 +56,7 @@ async function dispatch(input, send) {
       : null;
     return send({
       result,
+      comparison: compare(),
       stale: result && result.version !== snapshot(sample).version,
     });
   }
@@ -71,7 +73,7 @@ async function dispatch(input, send) {
   try {
     if (op === "benchmark") {
       const result = await benchmark((done) => send({ done }));
-      return send({ result });
+      return send({ result, comparison: compare() });
     }
     if (
       op === "run" &&
