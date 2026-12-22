@@ -9,3 +9,4 @@ ts	phase	decision	why	evidence	result
 2026-12-22T11:25:43.854Z	composition	Ignore nested matches inside an already repaired AST expression	MER-215 reopened after applying the full set	tests/regression.test.mjs	25 tests passed together, zero remaining matches
 2026-12-22T11:25:44.265Z	browser	Capture native Chromium paint layers after surface timeout	The default capture did not return a frame	evidence/screenshots	12 images inspected at original pixel size
 2026-12-22T11:25:44.518Z	browser	Recheck the final bar and repeated score labels at every requested size	The last trace mark extended three pixels beyond the timeline	tests/browser.mjs	12 checks passed with zero document overflow
+2026-12-22T11:28:43.971Z	release	Verify the built UI, test copies and final corpus	The combined edit and human gate require checks beyond compilation	tests/guard.test.mjs	11 tests passed, 25 sample checks green together, local export verified
