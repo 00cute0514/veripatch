@@ -1,6 +1,12 @@
-import { openTrajectStore, closeAllTrajectStores } from "../engine/trajectdb.mjs";
+import {
+  openTrajectStore,
+  closeAllTrajectStores,
+} from "../engine/trajectdb.mjs";
 import { forkAndReplay, PROMPT_POLICIES } from "../engine/agent.mjs";
 import { telemetry } from "../engine/trace.mjs";
+
+import { projectKey } from "../engine/workspace.mjs";
+import { count, points } from "../web/format.mjs";
 
 function parseFlags(argv) {
   const flags = {};
@@ -26,7 +32,7 @@ function parseFlags(argv) {
 function usage() {
   console.log(`VeriPatch TrajectDB CLI (v1.12.0-edge WASM + SQLite Schema)
 
-Usage:
+Use --dir <data directory> and --root <repository> for a local project. Branching there also requires --trust.\nUsage:
   node cli/traject.mjs stats
   node cli/traject.mjs traces [--limit 20]
   node cli/traject.mjs sql "<SELECT or ATQL query>" [--json]
@@ -45,11 +51,12 @@ async function main() {
   }
   const { flags, pos } = parseFlags(rest);
   const asJson = Boolean(flags.json);
+  const project = projectKey(flags.root);
   const store = await openTrajectStore(flags.dir || process.env.TRAJECTDB_DIR);
 
   try {
     if (cmd === "stats") {
-      const overview = store.getOverview();
+      const overview = store.getOverview(project);
       if (asJson) {
         console.log(JSON.stringify(overview, null, 2));
       } else {
@@ -66,13 +73,17 @@ async function main() {
           tdb_bytes: overview.storage.tdbBytes,
           sqlite_bytes: overview.storage.sqliteBytes,
         });
+        if (overview.unscopedLegacy.spans || overview.unscopedLegacy.memories) {
+          console.log("Preserved legacy records without a project");
+          console.table(overview.unscopedLegacy);
+        }
       }
       return;
     }
 
     if (cmd === "traces") {
       const limit = Number(flags.limit || 20);
-      const rows = store.listTraces(limit);
+      const rows = store.listTraces(limit, project);
       if (asJson) console.log(JSON.stringify(rows, null, 2));
       else
         console.table(
@@ -83,7 +94,8 @@ async function main() {
             mode: r.mode,
             policy: r.prompt_version,
             halluc: r.hallucination_count,
-            eval: r.fi_eval_score,
+            localComposite: r.fi_eval_score,
+            metrics: r.metric_source,
             ms: r.duration_ms,
           })),
         );
@@ -93,10 +105,12 @@ async function main() {
     if (cmd === "sql") {
       const query = pos.join(" ").trim();
       if (!query) throw Error("Supply a SQL or ATQL query string.");
-      const res = store.executeQuery(query);
+      const res = store.executeQuery(query, project);
       if (asJson) console.log(JSON.stringify(res, null, 2));
       else {
-        console.log(`${res.engine} (${res.row_count} rows, ${res.elapsed_ms} ms)`);
+        console.log(
+          `${res.engine} (${count(res.row_count, "row")}, ${res.elapsed_ms} ms)`,
+        );
         if (res.rows.length) console.table(res.rows);
         else console.log("(0 rows)");
       }
@@ -108,22 +122,34 @@ async function main() {
       if (!traceId) throw Error("Supply a source trace_id to fork.");
       const policy = flags.policy || "strict-citation";
       if (!PROMPT_POLICIES.includes(policy)) {
-        throw Error(`Unsupported policy. Choose: ${PROMPT_POLICIES.join(", ")}`);
+        throw Error(
+          `Unsupported policy. Choose: ${PROMPT_POLICIES.join(", ")}`,
+        );
       }
+      if (flags.root && flags.trust !== true)
+        throw Error("Pass --trust for a repository test run.");
       const res = await forkAndReplay({
+        root: flags.root,
         traceId,
-        fromStep: flags.step !== undefined ? Number(flags.step) : undefined,
+        fromStep:
+          flags.step === undefined
+            ? undefined
+            : typeof flags.step === "string" && flags.step.trim()
+              ? Number(flags.step)
+              : NaN,
         promptPolicy: policy,
         modelPolicy: flags.model,
         trajectDir: flags.dir || process.env.TRAJECTDB_DIR,
         env: { ...process.env, VP_OFFLINE: "1" },
       });
       if (asJson) {
-        console.log(JSON.stringify({ branch: res.branch, diff: res.diff }, null, 2));
+        console.log(
+          JSON.stringify({ branch: res.branch, diff: res.diff }, null, 2),
+        );
       } else {
         const s = res.diff.summary;
         console.log(
-          `Branch created: ${res.branch.name} (0 B copied, ${res.diff.zeroCopy.sharedPrefixSteps} shared prefix steps, ${res.diff.zeroCopy.forkLatencyUs} us)`,
+          `Branch created: ${res.branch.name} (${count(res.diff.reuse.sharedPrefixSteps, "shared step")}, ${count(res.diff.reuse.reusedPrefixTurns, "WASM turn")} reused, ${res.diff.reuse.physicalBytesAdded} B added)`,
         );
         console.table([
           {
@@ -134,21 +160,21 @@ async function main() {
           },
           {
             metric: "First-pass citation",
-            original: s.firstPassCitation.base,
-            branched: s.firstPassCitation.target,
-            delta: s.firstPassCitation.delta,
+            original: `${Math.round(s.firstPassCitation.base * 100)}%`,
+            branched: `${Math.round(s.firstPassCitation.target * 100)}%`,
+            delta: points(s.firstPassCitation.delta),
           },
           {
-            metric: "Future AGI eval composite",
-            original: s.fiEvalScore.base,
-            branched: s.fiEvalScore.target,
-            delta: s.fiEvalScore.delta,
+            metric: "Local composite (veripatch-local-v2)",
+            original: `${Math.round(s.fiEvalScore.base * 100)}%`,
+            branched: `${Math.round(s.fiEvalScore.target * 100)}%`,
+            delta: points(s.fiEvalScore.delta),
           },
           {
             metric: "Trajectory quality",
-            original: s.trajectoryQuality.base,
-            branched: s.trajectoryQuality.target,
-            delta: s.trajectoryQuality.delta,
+            original: `${Math.round(s.trajectoryQuality.base * 100)}%`,
+            branched: `${Math.round(s.trajectoryQuality.target * 100)}%`,
+            delta: points(s.trajectoryQuality.delta),
           },
           {
             metric: "Proposal attempts",
@@ -165,6 +191,8 @@ async function main() {
       const diff = flags.branch
         ? store.diffBranch(String(flags.branch))
         : store.diffTrajectories(pos[0], pos[1]);
+      store.checkProject(diff.baseTraceId, project);
+      store.checkProject(diff.targetTraceId, project);
       if (asJson) console.log(JSON.stringify(diff, null, 2));
       else {
         console.table(
@@ -172,7 +200,9 @@ async function main() {
             step: st.step,
             op: st.diffStatus,
             base: st.base ? `${st.base.name} [${st.base.verdict}]` : "-",
-            branch: st.target ? `${st.target.name} [${st.target.verdict}]` : "-",
+            branch: st.target
+              ? `${st.target.name} [${st.target.verdict}]`
+              : "-",
           })),
         );
       }
@@ -182,14 +212,18 @@ async function main() {
     if (cmd === "merge") {
       const target = pos[0];
       if (!target) throw Error("Supply a branch_id or branch name to merge.");
-      const merged = store.mergeBranch(target);
+      const merged = store.mergeBranch(target, project);
       console.log(JSON.stringify(merged, null, 2));
       return;
     }
 
     if (cmd === "memory") {
       const q = pos.join(" ").trim();
-      const hits = store.recallGuardrails({ query: q, topK: Number(flags.limit || 20) });
+      const hits = store.recallGuardrails({
+        projectKey: project,
+        query: q,
+        topK: Number(flags.limit || 20),
+      });
       if (asJson) console.log(JSON.stringify(hits, null, 2));
       else
         console.table(

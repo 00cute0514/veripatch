@@ -14,7 +14,10 @@ import {
 import { index } from "../engine/index.mjs";
 import { run } from "../engine/agent.mjs";
 import { telemetry } from "../engine/trace.mjs";
-import { openTrajectStore, closeAllTrajectStores, computeLocalEvalBreakdown } from "../engine/trajectdb.mjs";
+import {
+  openTrajectStore,
+  closeAllTrajectStores,
+} from "../engine/trajectdb.mjs";
 export function pairs(report) {
   const { expected: e, attempts, after, policy, status } = report;
   const c = attempts.at(-1).claim;
@@ -86,6 +89,7 @@ export async function benchmark(update = () => {}) {
     const mode = ["line", "api", "symbol", "clean"][i % 4];
     const { report } = await run({
       root: sample,
+      promptPolicy: "baseline",
       id: item.id,
       mode,
       version: db.version,
@@ -98,32 +102,7 @@ export async function benchmark(update = () => {}) {
   const store = await openTrajectStore();
   const rows = reports.map((r, i) => {
     const s = scores[i];
-    const localBreakdown = computeLocalEvalBreakdown(r);
-    const finalComposite = Number(
-      ((s.faithfulness + s.groundedness + s.compliance + s.passRate) / 4).toFixed(4),
-    );
-    const trajectoryQuality = Number(
-      (
-        (s.faithfulness +
-          s.groundedness +
-          s.compliance +
-          s.passRate +
-          localBreakdown.firstPassCitation) /
-        5
-      ).toFixed(4),
-    );
-    store.recordEvalScores(
-      r.traceId,
-      r.branch || "main",
-      {
-        ...s,
-        firstPassCitation: localBreakdown.firstPassCitation,
-        finalComposite,
-        trajectoryQuality,
-      },
-      engine,
-      r.item.rule,
-    );
+    store.recordEvalScores(r.traceId, r.branch, s, engine, r.item.rule);
     return {
       rule: r.item.rule,
       title: r.item.title,
@@ -135,7 +114,7 @@ export async function benchmark(update = () => {}) {
       ...s,
     };
   });
-  store.persistWasm();
+
   const result = {
     verifier: "v2",
     engine,

@@ -8,7 +8,11 @@ import YAML from "yaml";
 
 export const base = fileURLToPath(new URL("../", import.meta.url));
 export const sample = path.join(base, "sample-enterprise-repo");
-export const state = path.join(base, ".veripatch");
+export const state = process.env.VP_STATE_DIR || path.join(base, ".veripatch");
+export function projectKey(root = sample) {
+  const canonical = fs.realpathSync(root);
+  return canonical === fs.realpathSync(sample) ? "sample" : digest(canonical);
+}
 export const python = path.join(
   base,
   process.platform === "win32"

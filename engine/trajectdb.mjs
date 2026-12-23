@@ -27,14 +27,10 @@ function nowNs() {
   return String(BigInt(Date.now()) * 1_000_000n);
 }
 
-function addOffsetNs(baseNsStr, offsetMs) {
-  return String(
-    BigInt(baseNsStr) + BigInt(Math.round((offsetMs || 0) * 1_000_000)),
-  );
-}
-
 function sha256Hex(text) {
-  return createHash("sha256").update(String(text ?? "")).digest("hex");
+  return createHash("sha256")
+    .update(String(text ?? ""))
+    .digest("hex");
 }
 
 function sanitizeRelPath(p) {
@@ -71,7 +67,10 @@ function spanTaxonomy(name) {
     case "Human decision":
       return { kind: "GUARDRAIL", tool_name: "human.gate" };
     default:
-      return { kind: "TOOL", tool_name: name.toLowerCase().replace(/\s+/g, ".") };
+      return {
+        kind: "TOOL",
+        tool_name: name.toLowerCase().replace(/\s+/g, "."),
+      };
   }
 }
 
@@ -129,29 +128,81 @@ export function computeLocalEvalBreakdown(report) {
   };
 }
 
-function initSchema(sql) {
-  // Migrate legacy INTEGER nanosecond columns (which exceed JS MAX_SAFE_INTEGER) to exact 19-digit TEXT nanos
+function transaction(sql, work) {
+  sql.exec("BEGIN IMMEDIATE");
   try {
-    const spanCols = sql.prepare("PRAGMA table_info(spans)").all();
-    const startCol = spanCols.find((c) => c.name === "start_ns");
-    if (startCol && String(startCol.type).toUpperCase() === "INTEGER") {
-      sql.exec(`
-        DROP VIEW IF EXISTS traces;
-        DROP TABLE IF EXISTS spans;
-        DROP TABLE IF EXISTS scores;
-        DROP TABLE IF EXISTS branches;
-        DROP TABLE IF EXISTS checkpoints;
-        DROP TABLE IF EXISTS memories;
-        DROP TABLE IF EXISTS memory_edges;
-        DROP TABLE IF EXISTS query_log;
-      `);
-    }
-  } catch {}
-  sql.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA busy_timeout = 5000;
-    PRAGMA foreign_keys = OFF;
+    const result = work();
+    sql.exec("COMMIT");
+    return result;
+  } catch (error) {
+    sql.exec("ROLLBACK");
+    throw error;
+  }
+}
 
+function migrate(sql, table, transform) {
+  const ddl = sql
+    .prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name=?")
+    .get(table)?.sql;
+  if (!ddl) return;
+  const next = transform(ddl);
+  if (next === ddl) return;
+  const cols = sql.prepare(`PRAGMA table_info(${table})`).all();
+  const keys = cols
+    .filter((c) => c.pk)
+    .map((c) => c.name)
+    .join(",");
+  const names = cols.map((c) => c.name).join(",");
+  const projection = cols.map(({ name }) =>
+    ["start_ns", "end_ns"].includes(name) ? `CAST(${name} AS TEXT)` : name,
+  );
+  const extras = sql
+    .prepare(
+      "SELECT sql FROM sqlite_schema WHERE tbl_name=? AND type IN ('index','trigger') AND sql IS NOT NULL",
+    )
+    .all(table);
+  const temp = table + "_migrating";
+  sql.exec(`CREATE TABLE ${temp} ${next.slice(next.indexOf("("))};
+    INSERT INTO ${temp} (${names}) SELECT ${projection.join(",")} FROM ${table}`);
+  const diff = sql
+    .prepare(
+      `SELECT
+    (SELECT COUNT(*) FROM ${table}) != (SELECT COUNT(*) FROM ${temp})
+    OR EXISTS(SELECT ${keys} FROM ${table} EXCEPT SELECT ${keys} FROM ${temp})
+    OR EXISTS(SELECT ${keys} FROM ${temp} EXCEPT SELECT ${keys} FROM ${table}) AS changed`,
+    )
+    .get();
+  if (diff.changed) throw Error("Migration changed row keys");
+  sql.exec(`DROP TABLE ${table}; ALTER TABLE ${temp} RENAME TO ${table}`);
+  for (const extra of extras) sql.exec(extra.sql);
+}
+
+function initSchema(sql) {
+  sql.exec(
+    "PRAGMA busy_timeout=15000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=OFF",
+  );
+  transaction(sql, () => {
+    sql.exec("DROP VIEW IF EXISTS traces");
+    migrate(sql, "spans", (ddl) =>
+      ddl.replace(/\b(start_ns|end_ns)\s+INTEGER/gi, "$1 TEXT"),
+    );
+    migrate(sql, "memories", (ddl) =>
+      ddl.includes("project_key")
+        ? ddl
+        : ddl
+            .replace(/(pattern_key\s+TEXT\s+NOT NULL)\s+UNIQUE/i, "$1")
+            .replace(
+              /\)\s*$/,
+              ", project_key TEXT NOT NULL DEFAULT '', UNIQUE(project_key, pattern_key))",
+            ),
+    );
+    migrate(sql, "branches", (ddl) =>
+      ddl.replace(
+        /((?:segment_bytes_copied INTEGER|fork_latency_us REAL)) NOT NULL DEFAULT 0/g,
+        "$1",
+      ),
+    );
+    sql.exec(`
     CREATE TABLE IF NOT EXISTS spans (
       trace_id TEXT NOT NULL,
       span_id TEXT NOT NULL,
@@ -230,9 +281,9 @@ function initSchema(sql) {
       model_policy TEXT NOT NULL DEFAULT 'local-deterministic',
       description TEXT NOT NULL DEFAULT '',
       merkle_root TEXT NOT NULL DEFAULT '',
-      segment_bytes_copied INTEGER NOT NULL DEFAULT 0,
+      segment_bytes_copied INTEGER,
       shared_prefix_steps INTEGER NOT NULL DEFAULT 0,
-      fork_latency_us REAL NOT NULL DEFAULT 0,
+      fork_latency_us REAL,
       merged_into TEXT NOT NULL DEFAULT '',
       merged_ns TEXT,
       created_ns TEXT NOT NULL
@@ -262,14 +313,16 @@ function initSchema(sql) {
       file_path TEXT NOT NULL DEFAULT '',
       symbol TEXT NOT NULL DEFAULT '',
       failure_mode TEXT NOT NULL DEFAULT '',
-      pattern_key TEXT NOT NULL UNIQUE,
+      project_key TEXT NOT NULL DEFAULT '',
+      pattern_key TEXT NOT NULL,
       confidence REAL NOT NULL DEFAULT 1.0,
       salience REAL NOT NULL DEFAULT 0.9,
       valid_from_ns TEXT NOT NULL,
       active INTEGER NOT NULL DEFAULT 1,
       hit_count INTEGER NOT NULL DEFAULT 0,
       source_trace_id TEXT NOT NULL DEFAULT '',
-      content TEXT NOT NULL
+      content TEXT NOT NULL,
+      UNIQUE(project_key, pattern_key)
     );
 
     CREATE INDEX IF NOT EXISTS idx_memories_rule ON memories(rule_id, active);
@@ -291,28 +344,54 @@ function initSchema(sql) {
       created_ns TEXT NOT NULL
     );
 
-    DROP VIEW IF EXISTS traces;
+    CREATE TABLE IF NOT EXISTS promotions (
+      branch_id TEXT PRIMARY KEY, project_key TEXT NOT NULL, trace_id TEXT NOT NULL,
+      prompt_policy TEXT NOT NULL, model_policy TEXT NOT NULL, promoted_ns TEXT NOT NULL
+    );
+    `);
+    for (const [table, additions] of Object.entries({
+      spans: [
+        "project_key TEXT NOT NULL DEFAULT ''",
+        "finding_id TEXT NOT NULL DEFAULT ''",
+        "version TEXT NOT NULL DEFAULT ''",
+        "shared_from TEXT NOT NULL DEFAULT ''",
+        "terminal TEXT NOT NULL DEFAULT ''",
+      ],
+      branches: ["reused_prefix_turns INTEGER", "physical_bytes_added INTEGER"],
+      query_log: ["project_key TEXT NOT NULL DEFAULT ''"],
+    })) {
+      const names = sql
+        .prepare(`PRAGMA table_info(${table})`)
+        .all()
+        .map((c) => c.name);
+      for (const column of additions) {
+        if (!names.includes(column.split(" ")[0]))
+          sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column}`);
+      }
+    }
+    sql.exec(`
     CREATE VIEW traces AS
     SELECT
       s.trace_id AS trace_id,
+      s.project_key, s.finding_id, s.version,
       s.branch AS branch,
       MAX(CASE WHEN s.step_index = 0 THEN s.name ELSE '' END) AS name,
       MAX(s.agent_name) AS agent_name,
-      MAX(s.provider) AS provider,
-      MAX(s.model) AS model,
-      MAX(s.prompt_version) AS prompt_version,
-      MAX(s.rule_id) AS rule_id,
-      MAX(s.file_path) AS file_path,
-      MAX(s.mode) AS mode,
-      CASE
-        WHEN SUM(CASE WHEN s.status = 'ERROR' OR s.citation_verdict = 'HALLUCINATION_DETECTED' THEN 1 ELSE 0 END) > 0
-          AND MAX(CASE WHEN s.name = 'Human gate' THEN s.citation_verdict ELSE '' END) = 'blocked'
-        THEN 'ERROR'
-        ELSE 'OK'
-      END AS status,
-      MAX(CASE WHEN s.name IN ('Human decision', 'Human gate') THEN s.citation_verdict ELSE '' END) AS gate_status,
+      MAX(CASE WHEN shared_from='' THEN s.provider END) AS provider,
+      MAX(CASE WHEN shared_from='' THEN s.model END) AS model,
+      MAX(CASE WHEN shared_from='' THEN s.prompt_version END) AS prompt_version,
+      MAX(s.rule_id) AS rule_id, MAX(s.file_path) AS file_path, MAX(s.mode) AS mode,
+      CASE WHEN MAX(terminal) IN ('blocked','error') THEN 'ERROR'
+        WHEN MAX(terminal)='' AND MAX(CASE WHEN name='Human gate' THEN citation_verdict END) IS NULL
+          AND SUM(status='ERROR')>0 THEN 'ERROR'
+        ELSE 'OK' END AS status,
+      COALESCE((SELECT COALESCE(NULLIF(g.terminal,''),g.citation_verdict)
+        FROM spans g WHERE g.trace_id=s.trace_id AND (g.terminal!='' OR g.name IN ('Human decision','Human gate'))
+        ORDER BY g.step_index DESC LIMIT 1), 'blocked') AS gate_status,
+      'veripatch-local-v2' AS composite_source,
+      (SELECT evaluator_version FROM scores sc WHERE sc.trace_id=s.trace_id AND sc.name='faithfulness' ORDER BY sc.created_ns DESC, rowid DESC LIMIT 1) AS metric_source,
       COUNT(*) AS span_count,
-      ROUND(SUM(s.duration_ms), 2) AS duration_ms,
+      ROUND(SUM(CASE WHEN shared_from='' THEN s.duration_ms ELSE 0 END), 2) AS duration_ms,
       SUM(CASE WHEN s.status = 'ERROR' THEN 1 ELSE 0 END) AS error_count,
       SUM(CASE WHEN s.citation_verdict = 'HALLUCINATION_DETECTED' THEN 1 ELSE 0 END) AS hallucination_count,
       SUM(CASE WHEN s.guardrail_triggered = 1 AND s.guardrail_policy LIKE 'memory:%' THEN 1 ELSE 0 END) AS memory_guard_hits,
@@ -329,44 +408,72 @@ function initSchema(sql) {
         (SELECT sc.value_num FROM scores sc WHERE sc.trace_id = s.trace_id AND sc.name = 'first_pass_citation' ORDER BY sc.created_ns DESC LIMIT 1),
         0.0
       ) AS first_pass_citation,
-      MAX(s.merkle_head_hash) AS merkle_head_hash,
+      (SELECT last.merkle_head_hash FROM spans last WHERE last.trace_id=s.trace_id
+        ORDER BY last.step_index DESC LIMIT 1) AS merkle_head_hash,
       MAX(s.forked_from_trace) AS forked_from_trace,
       MAX(s.forked_from_step) AS forked_from_step,
-      MIN(s.start_ns) AS start_ns,
+      MIN(CASE WHEN shared_from='' THEN s.start_ns END) AS start_ns,
       MAX(s.end_ns) AS end_ns
     FROM spans s
     GROUP BY s.trace_id, s.branch;
   `);
+  });
 }
 
-function stripSqlComments(sql) {
-  return sql
-    .replace(/--[^\n]*/g, " ")
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .trim();
-}
-
-function splitSingleStatement(sql) {
-  const cleaned = stripSqlComments(sql).replace(/;\s*$/, "").trim();
-  if (!cleaned) throw Error("Enter a SQL or ATQL query.");
-  let inSingle = false;
-  let inDouble = false;
-  for (let i = 0; i < cleaned.length; i++) {
-    const ch = cleaned[i];
-    if (ch === "'" && !inDouble) {
-      if (cleaned[i + 1] === "'") {
+function splitSingleStatement(raw) {
+  const sql = raw.trim();
+  if (!sql || sql.includes("\0")) throw Error("Enter a SQL or ATQL query.");
+  let mask = "";
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (sql.startsWith("--", i) || sql.startsWith("/*", i))
+      throw Error("Comments are not supported.");
+    if (ch === ";") {
+      if (i !== sql.length - 1)
+        throw Error("Execute one SQL or ATQL statement per query.");
+      break;
+    }
+    if (!["'", '"', "`", "["].includes(ch)) {
+      mask += ch;
+      continue;
+    }
+    const end = ch === "[" ? "]" : ch;
+    const start = i;
+    for (;;) {
+      if (++i >= sql.length)
+        throw Error("Unterminated string literal in query.");
+      if (sql[i] !== end) continue;
+      if (end !== "]" && sql[i + 1] === end) {
         i++;
         continue;
       }
-      inSingle = !inSingle;
-    } else if (ch === '"' && !inSingle) {
-      inDouble = !inDouble;
-    } else if (ch === ";" && !inSingle && !inDouble) {
-      throw Error("Execute one SQL or ATQL statement per query.");
+      break;
     }
+    if (
+      sql.slice(start + 1, i).toLowerCase() === "main" &&
+      /^\s*\./.test(sql.slice(i + 1))
+    )
+      throw Error("Use project views");
+    mask += " ".repeat(i - start + 1);
   }
-  if (inSingle || inDouble) throw Error("Unterminated string literal in query.");
-  return cleaned;
+  if (/\bmain\s*\./i.test(mask)) throw Error("Use project views");
+  return { stmt: sql.slice(0, mask.length).trimEnd(), mask };
+}
+
+function loadSnapshot(runtime, file) {
+  if (!fs.existsSync(file)) return runtime.open();
+  const bytes = fs.readFileSync(file);
+  try {
+    if (!bytes.length) throw Error("Empty snapshot");
+    return runtime.openBytes(bytes);
+  } catch (cause) {
+    const backup = file + ".corrupt." + Date.now() + ".bak";
+    fs.writeFileSync(backup, bytes, { flag: "wx", mode: 0o600 });
+    throw Error(
+      "Corrupt TrajectDB snapshot preserved in " + path.basename(backup),
+      { cause },
+    );
+  }
 }
 
 function remoteSyncEnabled(env = process.env) {
@@ -405,76 +512,79 @@ export class TrajectStore {
     this.wasmVersion = wasmRt.version;
   }
 
-  persistWasm() {
-    const bytes = this.wasm.saveBytes();
-    const tmp = this.tdbPath + ".tmp." + process.pid;
-    fs.writeFileSync(tmp, bytes);
-    try {
-      fs.renameSync(tmp, this.tdbPath);
-    } catch {
-      fs.writeFileSync(this.tdbPath, bytes);
-      try {
-        fs.unlinkSync(tmp);
-      } catch {}
-    }
+  refresh() {
+    const fresh = loadSnapshot(this.wasmRt, this.tdbPath);
+    this.wasm.close();
+    this.wasm = fresh;
   }
 
-  recordRun(report, meta = {}) {
+  // SQLite's cross-process writer lock covers the entire read/modify/rename cycle.
+  writeSnapshot(work) {
+    return transaction(this.sql, () => {
+      this.refresh();
+      const result = work();
+      const tmp = this.tdbPath + ".tmp." + randomUUID();
+      try {
+        fs.writeFileSync(tmp, this.wasm.saveBytes(), {
+          flag: "wx",
+          flush: true,
+          mode: 0o600,
+        });
+        fs.renameSync(tmp, this.tdbPath);
+      } finally {
+        if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+      }
+      return result;
+    });
+  }
+
+  recordRun(report, meta) {
+    return this.writeSnapshot(() => this.insertRun(report, meta));
+  }
+
+  insertRun(report, meta = {}) {
     const branch = meta.branch || report.branch || "main";
-    const promptPolicy =
-      meta.promptPolicy || report.promptPolicy || "baseline";
-    const modelName = meta.modelName || report.modelName || report.provider || "local-deterministic";
+    const promptPolicy = meta.promptPolicy || report.promptPolicy || "baseline";
+    const modelName =
+      meta.modelName ||
+      report.modelName ||
+      report.provider ||
+      "local-deterministic";
     const ruleId = report.item?.rule || "";
     const filePath = sanitizeRelPath(report.item?.file || "");
     const mode = report.mode || "clean";
-    const forkedFromTrace = meta.forkedFromTrace || report.forkedFromTrace || "";
-    const forkedFromStep =
-      Number.isInteger(meta.forkedFromStep)
-        ? meta.forkedFromStep
-        : Number.isInteger(report.forkedFromStep)
-          ? report.forkedFromStep
-          : null;
+    const forkedFromTrace =
+      meta.forkedFromTrace || report.forkedFromTrace || "";
+    const forkedFromStep = Number.isInteger(meta.forkedFromStep)
+      ? meta.forkedFromStep
+      : Number.isInteger(report.forkedFromStep)
+        ? report.forkedFromStep
+        : null;
 
-    const evalBreakdown =
-      meta.evalScores || computeLocalEvalBreakdown(report);
-    const baseNs = nowNs();
-
-    // Build canonical agent conversation turns for real BLAKE3 Merkle-DAG prefix dedup in TrajectDB Edge WASM
-    const messages = [
-      {
-        role: "system",
-        content: `VeriPatch citation policy=${promptPolicy} model=${modelName} rule=${ruleId} file=${filePath}`,
-      },
-      {
-        role: "user",
-        content: JSON.stringify({
-          rule: ruleId,
-          file: filePath,
-          line: report.item?.line ?? null,
-          symbol: report.item?.symbol ?? "",
-          mode,
-          guardrails: (report.memoryGuardrails || []).map((m) => m.pattern_key),
-        }),
-      },
-    ];
-    for (const [idx, att] of (report.attempts || []).entries()) {
+    const evalBreakdown = meta.evalScores || computeLocalEvalBreakdown(report);
+    const { projectKey, item, version } = report;
+    const shared = meta.prefix || [];
+    const messages = shared.length
+      ? this.wasm.reconstructConversation(shared.at(-1).merkle_head_hash)
+      : [];
+    if (messages.length !== shared.length)
+      throw Error("Incomplete WASM checkpoint");
+    for (const s of report.spans.slice(shared.length)) {
       messages.push({
-        role: "assistant",
+        role:
+          s.name === "Git snapshot"
+            ? "system"
+            : s.name === "Plan repair"
+              ? "user"
+              : spanTaxonomy(s.name).kind === "LLM"
+                ? "assistant"
+                : "tool",
         content: JSON.stringify({
-          attempt: idx + 1,
-          file: sanitizeRelPath(att.claim?.file || ""),
-          line: att.claim?.line ?? -1,
-          symbol: att.claim?.symbol ?? "",
-          apis: att.claim?.apis ?? [],
-        }),
-      });
-      messages.push({
-        role: "tool",
-        content: JSON.stringify({
-          tool: "citation.verify",
-          valid: Boolean(att.result?.valid),
-          verdict: att.result?.valid ? "pass" : "HALLUCINATION_DETECTED",
-          reason: att.result?.reason || "",
+          projectKey,
+          version,
+          name: s.name,
+          input: s.attributes["tool.input"],
+          output: s.attributes["tool.output"],
         }),
       });
     }
@@ -496,7 +606,24 @@ export class TrajectStore {
       },
     });
 
-    const merkleHead = merkleIngest.head_hash || sha256Hex(report.traceId);
+    const merkleHead = merkleIngest.head_hash;
+    if (!merkleHead || merkleIngest.reused_prefix_turns < shared.length)
+      throw Error("WASM failed to reuse the saved conversation");
+    // Compute prefix addresses in an isolated instance so the store only records one review root.
+    const scratch = this.wasmRt.open();
+    let heads;
+    try {
+      heads = messages.map(
+        (_, i) =>
+          shared[i]?.merkle_head_hash ||
+          scratch.ingestMessages(report.traceId, messages.slice(0, i + 1))
+            .head_hash,
+      );
+      if (heads.at(-1) !== merkleHead)
+        throw Error("WASM checkpoint head mismatch");
+    } finally {
+      scratch.close();
+    }
 
     const insertSpan = this.sql.prepare(`
       INSERT OR REPLACE INTO spans (
@@ -506,7 +633,8 @@ export class TrajectStore {
         input_tokens, output_tokens, total_tokens, cost_usd,
         output_text, tool_args, tool_result, citation_verdict, fi_eval_score,
         guardrail_triggered, guardrail_policy, merkle_head_hash,
-        forked_from_trace, forked_from_step, rule_id, file_path, mode, attributes
+        forked_from_trace, forked_from_step, rule_id, file_path, mode, attributes,
+        project_key, finding_id, version, shared_from, terminal
       ) VALUES (
         ?, ?, ?, ?, ?, 'veripatch', 'veripatch-agent',
         ?, ?, ?, ?, 'repair-citation', ?, ?,
@@ -514,7 +642,7 @@ export class TrajectStore {
         ?, ?, ?, ?,
         ?, ?, ?, ?, ?,
         ?, ?, ?,
-        ?, ?, ?, ?, ?, ?
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       )
     `);
 
@@ -529,6 +657,7 @@ export class TrajectStore {
     const spanList = report.spans || [];
     for (let i = 0; i < spanList.length; i++) {
       const s = spanList[i];
+      const source = shared[i];
       const tax = spanTaxonomy(s.name);
       const toolInput = s.attributes?.["tool.input"] || "{}";
       const toolOutput = s.attributes?.["tool.output"] || "{}";
@@ -548,15 +677,16 @@ export class TrajectStore {
         (verdict === "HALLUCINATION_DETECTED"
           ? "Citation verification failed"
           : "");
-      const startNs = addOffsetNs(baseNs, s.start || 0);
-      const endNs = addOffsetNs(startNs, s.ms || 0);
+      const startNs = s.startNs;
+      const endNs = s.endNs;
       const startMs = Math.floor(Number(BigInt(startNs) / 1_000_000n));
       const inTok = tax.kind === "LLM" ? estimateTokens(toolInput) + 120 : 0;
       const outTok = tax.kind === "LLM" ? estimateTokens(toolOutput) + 48 : 0;
       const guardrailTriggered =
-        verdict === "HALLUCINATION_DETECTED" ||
-        Boolean(parsedOut.memoryIntercepted) ||
-        verdict === "blocked"
+        !source &&
+        (verdict === "HALLUCINATION_DETECTED" ||
+          Boolean(parsedOut.memoryIntercepted) ||
+          verdict === "blocked")
           ? 1
           : 0;
       const guardrailPolicy = parsedOut.memoryIntercepted
@@ -567,7 +697,7 @@ export class TrajectStore {
             ? promptPolicy
             : "";
 
-      const stepMerkle = sha256Hex(`${merkleHead}:${i}:${s.name}:${verdict}`);
+      const stepMerkle = heads[i];
       const attrsObj = {
         "tool.input": toolInput,
         "tool.output": toolOutput,
@@ -590,9 +720,9 @@ export class TrajectStore {
         i,
         s.name,
         tax.kind,
-        report.provider || "local-deterministic",
-        modelName,
-        promptPolicy,
+        source?.provider || report.provider,
+        source?.model || modelName,
+        source?.prompt_version || promptPolicy,
         tax.tool_name,
         status,
         statusMessage,
@@ -616,38 +746,44 @@ export class TrajectStore {
         ruleId,
         filePath,
         mode,
-        JSON.stringify(attrsObj),
+        source?.attributes || JSON.stringify(attrsObj),
+        projectKey,
+        item.id,
+        version,
+        source?.trace_id || "",
+        i === spanList.length - 1 ? report.status : "",
       );
 
-      this.wasm.ingestSpan({
-        span_id: `${branch}:${s.spanId}`,
-        trace_id: report.traceId,
-        parent_span_id: report.spanId || undefined,
-        name: s.name,
-        kind: tax.kind,
-        model: modelName,
-        tool_name: tax.tool_name,
-        tool_args: toolInput,
-        tool_result: toolOutput,
-        status,
-        error_message: statusMessage || undefined,
-        timestamp_ms: startMs,
-        latency_ms: Math.round(s.ms || 0),
-        input_tokens: inTok,
-        output_tokens: outTok,
-        cost_usd: 0,
-        prompt_head_hash: merkleHead,
-        output_text: outText,
-        attrs: {
-          branch,
-          step_index: i,
-          rule_id: ruleId,
-          citation_verdict: verdict,
-          prompt_version: promptPolicy,
-        },
-      });
+      if (!source)
+        this.wasm.ingestSpan({
+          span_id: `${branch}:${s.spanId}`,
+          trace_id: report.traceId,
+          parent_span_id: report.spanId || undefined,
+          name: s.name,
+          kind: tax.kind,
+          model: modelName,
+          tool_name: tax.tool_name,
+          tool_args: toolInput,
+          tool_result: toolOutput,
+          status,
+          error_message: statusMessage || undefined,
+          timestamp_ms: startMs,
+          latency_ms: Math.round(s.ms || 0),
+          input_tokens: inTok,
+          output_tokens: outTok,
+          cost_usd: 0,
+          prompt_head_hash: merkleHead,
+          output_text: outText,
+          attrs: {
+            branch,
+            step_index: i,
+            rule_id: ruleId,
+            citation_verdict: verdict,
+            prompt_version: promptPolicy,
+          },
+        });
 
-      const prefixMsgs = messages.slice(0, Math.min(messages.length, i + 1));
+      const prefixMsgs = messages.slice(0, i + 1);
       insertCheckpoint.run(
         `ckpt_${report.traceId.slice(0, 12)}_s${i}`,
         report.traceId,
@@ -655,6 +791,7 @@ export class TrajectStore {
         s.name,
         JSON.stringify(prefixMsgs),
         JSON.stringify({
+          value: meta.values[i],
           rule_id: ruleId,
           file_path: filePath,
           mode,
@@ -667,24 +804,25 @@ export class TrajectStore {
         endNs,
       );
 
-      spansToMirror.push({
-        trace_id: report.traceId,
-        span_id: s.spanId,
-        parent_span_id: report.spanId || undefined,
-        branch,
-        step_index: i,
-        project_id: "veripatch",
-        agent_name: "veripatch-agent",
-        name: s.name,
-        kind: tax.kind,
-        model: modelName,
-        tool_name: tax.tool_name,
-        status,
-        start_ns: startNs,
-        end_ns: endNs,
-        output_text: outText,
-        attributes: attrsObj,
-      });
+      if (!source)
+        spansToMirror.push({
+          trace_id: report.traceId,
+          span_id: s.spanId,
+          parent_span_id: report.spanId || undefined,
+          branch,
+          step_index: i,
+          project_id: "veripatch",
+          agent_name: "veripatch-agent",
+          name: s.name,
+          kind: tax.kind,
+          model: modelName,
+          tool_name: tax.tool_name,
+          status,
+          start_ns: startNs,
+          end_ns: endNs,
+          output_text: outText,
+          attributes: attrsObj,
+        });
     }
 
     this.recordEvalScores(
@@ -698,9 +836,10 @@ export class TrajectStore {
     // Failure-to-Memory automatic learning from any hallucinated citation attempt
     const learnedMemories = [];
     for (const [idx, att] of (report.attempts || []).entries()) {
-      if (!att.result?.valid && report.item && report.expected) {
+      if (!att.result.valid && att.verifiedAt >= shared.length) {
         const mem = this.learnFromFailure({
           traceId: report.traceId,
+          projectKey,
           item: report.item,
           mode,
           claim: att.claim,
@@ -712,7 +851,31 @@ export class TrajectStore {
       }
     }
 
-    this.persistWasm();
+    if (report.memoryHitId) this.recordMemoryHit([report.memoryHitId]);
+    if (meta.fork) {
+      const { id, traceId, fromStep, parent } = meta.fork;
+      this.sql
+        .prepare(
+          `INSERT INTO branches
+        (branch_id,name,parent,source_trace_id,fork_trace_id,fork_step,prompt_policy,model_policy,merkle_root,shared_prefix_steps,reused_prefix_turns,physical_bytes_added,created_ns)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        )
+        .run(
+          id,
+          branch,
+          parent,
+          traceId,
+          report.traceId,
+          fromStep,
+          promptPolicy,
+          modelName,
+          shared.at(-1)?.merkle_head_hash || "",
+          shared.length,
+          merkleIngest.reused_prefix_turns,
+          merkleIngest.physical_bytes_added,
+          nowNs(),
+        );
+    }
     if (remoteSyncEnabled()) {
       mirrorRemote("/api/v1/spans/batch", { spans: spansToMirror }).catch(
         () => {},
@@ -725,6 +888,7 @@ export class TrajectStore {
       merkleHead,
       merkleStats: {
         totalTurns: merkleIngest.total_turns,
+        physicalBytesAdded: merkleIngest.physical_bytes_added,
         reusedPrefixTurns: merkleIngest.reused_prefix_turns,
         newNodes: merkleIngest.new_nodes,
         kvCacheReuseRatio: merkleIngest.kv_cache_reuse_ratio,
@@ -735,15 +899,64 @@ export class TrajectStore {
   }
 
   recordDecision(report) {
+    const head = this.writeSnapshot(() => this.insertDecision(report));
+    if (head) report.trajectdb.merkleHead = head;
+    return head;
+  }
+
+  insertDecision(report) {
     if (!report?.traceId || !report?.spans?.length) return;
     const last = report.spans.at(-1);
     if (!last || last.name !== "Human decision") return;
     const branch = report.branch || "main";
     const stepIndex = report.spans.length - 1;
-    const ts = nowNs();
-    const verdict = last.verdict || report.status || "applied";
+    const ts = last.startNs;
+    const verdict = report.status;
+    const terminal = this.sql
+      .prepare(
+        "SELECT * FROM spans WHERE trace_id=? ORDER BY step_index DESC LIMIT 1",
+      )
+      .get(report.traceId);
+    if (!terminal || terminal.terminal !== "pending")
+      throw Error("Decision already closed.");
+    this.sql
+      .prepare("UPDATE spans SET terminal='' WHERE trace_id=?")
+      .run(report.traceId);
     const toolInput = last.attributes?.["tool.input"] || "{}";
     const toolOutput = last.attributes?.["tool.output"] || "{}";
+    const status = verdict === "blocked" ? "ERROR" : "OK";
+    const conversation = this.wasm.reconstructConversation(
+      terminal.merkle_head_hash,
+    );
+    if (conversation.length !== stepIndex)
+      throw Error("Incomplete review before decision");
+    conversation.push({
+      role: "tool",
+      content: JSON.stringify({
+        projectKey: terminal.project_key,
+        version: terminal.version,
+        name: last.name,
+        input: toolInput,
+        output: toolOutput,
+        verdict,
+      }),
+    });
+    const decision = this.wasm.ingestMessages(report.traceId, conversation, {
+      span_id: branch + ":" + last.spanId,
+      parent_span_id: report.spanId,
+      name: last.name,
+      kind: "GUARDRAIL",
+      tool_name: "human.gate",
+      tool_args: toolInput,
+      tool_result: toolOutput,
+      output_text: verdict,
+      status,
+      timestamp_ms: Number(BigInt(ts) / 1000000n),
+      latency_ms: Math.round(last.ms),
+      attrs: { branch, step_index: stepIndex, citation_verdict: verdict },
+    });
+    if (!decision.head_hash || decision.reused_prefix_turns < stepIndex)
+      throw Error("Decision did not extend the saved review");
 
     this.sql
       .prepare(
@@ -753,14 +966,14 @@ export class TrajectStore {
           status, status_message, start_ns, end_ns, duration_ms,
           output_text, tool_args, tool_result, citation_verdict, fi_eval_score,
           guardrail_triggered, guardrail_policy, merkle_head_hash,
-          rule_id, file_path, mode, attributes
+          rule_id, file_path, mode, attributes, project_key, finding_id, version, terminal
         ) VALUES (
           ?, ?, ?, ?, ?, 'veripatch', 'veripatch-agent',
           ?, 'GUARDRAIL', ?, ?, 'repair-citation', ?, 'human.gate',
-          'OK', '', ?, ?, ?,
+          ?, '', ?, ?, ?,
           ?, ?, ?, ?, ?,
           0, 'human-approval', ?,
-          ?, ?, ?, ?
+          ?, ?, ?, ?, ?, ?, ?, ?
         )`,
       )
       .run(
@@ -773,20 +986,39 @@ export class TrajectStore {
         report.provider || "local-deterministic",
         report.modelName || report.provider || "local-deterministic",
         report.promptPolicy || "baseline",
+        status,
         ts,
-        addOffsetNs(ts, last.ms || 0),
+        last.endNs,
         Number((last.ms || 0).toFixed(3)),
         `Human decision: ${verdict}`,
         toolInput,
         toolOutput,
         verdict,
         computeLocalEvalBreakdown(report).finalComposite,
-        report.trajectdb?.merkleHead || "",
+        decision.head_hash,
         report.item?.rule || "",
         sanitizeRelPath(report.item?.file || ""),
         report.mode || "clean",
         JSON.stringify(last.attributes || {}),
+        terminal.project_key,
+        terminal.finding_id,
+        terminal.version,
+        verdict,
       );
+    this.sql.prepare(`INSERT INTO checkpoints VALUES(?,?,?,?,?,?,?,?)`).run(
+      "decision_" + report.traceId,
+      report.traceId,
+      stepIndex,
+      last.name,
+      JSON.stringify(conversation),
+      JSON.stringify({
+        tool_input: toolInput,
+        tool_output: toolOutput,
+        value: verdict,
+      }),
+      decision.head_hash,
+      last.endNs,
+    );
 
     this.sql
       .prepare(
@@ -807,6 +1039,7 @@ export class TrajectStore {
         `Decision recorded (${verdict})`,
         ts,
       );
+    return decision.head_hash;
   }
 
   recordEvalScores(
@@ -826,20 +1059,51 @@ export class TrajectStore {
     `);
 
     const entries = [
-      ["faithfulness", breakdown.faithfulness ?? 0, "Exact file, line, and quote anchor"],
-      ["groundedness", breakdown.groundedness ?? 0, "Enclosing symbol and ordered call list"],
-      ["compliance", breakdown.compliance ?? 0, "Team policy passed with human gate held"],
-      ["passRate", breakdown.passRate ?? 0, "Patched test suite exited zero with passing tests"],
-      ["first_pass_citation", breakdown.firstPassCitation ?? 0, "Zero hallucination on attempt 1"],
-      ["fi_eval_composite", breakdown.finalComposite ?? 0, "Mean of 4 Future AGI eval metrics"],
-      ["trajectory_quality", breakdown.trajectoryQuality ?? 0, "Composite score including first-pass citation fidelity"],
+      [
+        "faithfulness",
+        breakdown.faithfulness ?? 0,
+        "Exact file, line, and quote anchor",
+      ],
+      [
+        "groundedness",
+        breakdown.groundedness ?? 0,
+        "Enclosing symbol and ordered call list",
+      ],
+      [
+        "compliance",
+        breakdown.compliance ?? 0,
+        "Team policy passed with human gate held",
+      ],
+      [
+        "passRate",
+        breakdown.passRate ?? 0,
+        "Patched test suite exited zero with passing tests",
+      ],
+      [
+        "first_pass_citation",
+        breakdown.firstPassCitation ?? 0,
+        "Zero hallucination on attempt 1",
+      ],
+      [
+        "fi_eval_composite",
+        breakdown.finalComposite ?? 0,
+        "Local mean of four runtime checks",
+      ],
+      [
+        "trajectory_quality",
+        breakdown.trajectoryQuality ?? 0,
+        "Composite score including first-pass citation fidelity",
+      ],
     ];
 
-    for (const [metric, val, rationale] of entries) {
+    const runtime = evaluatorVersion === "veripatch-local-v2";
+    for (const [metric, val, rationale] of runtime
+      ? entries
+      : entries.slice(0, 4)) {
       const num = Number(val ?? 0);
       const passed = num >= 1 ? 1 : 0;
       stmt.run(
-        `sc_${traceId.slice(0, 12)}_${branch}_${metric}`,
+        `sc_${traceId}_${evaluatorVersion}_${metric}`,
         traceId,
         branch,
         metric,
@@ -855,18 +1119,29 @@ export class TrajectStore {
       );
     }
 
-    this.sql
-      .prepare(`UPDATE spans SET fi_eval_score = ? WHERE trace_id = ? AND branch = ?`)
-      .run(Number(breakdown.finalComposite ?? 0), traceId, branch);
+    if (runtime)
+      this.sql
+        .prepare(
+          `UPDATE spans SET fi_eval_score = ? WHERE trace_id = ? AND branch = ?`,
+        )
+        .run(Number(breakdown.finalComposite ?? 0), traceId, branch);
   }
 
-  learnFromFailure({ traceId, item, mode, claim, reason, expected }) {
+  learnFromFailure({
+    traceId,
+    projectKey,
+    item,
+    mode,
+    claim,
+    reason,
+    expected,
+  }) {
     const ruleId = item.rule || "RULE";
     const filePath = sanitizeRelPath(item.file || "");
     const symbol = item.symbol || "";
     const failureMode = mode && mode !== "clean" ? mode : "citation";
     const patternKey = `${ruleId}::${failureMode}`;
-    const memoryId = `mem_${sha256Hex(patternKey).slice(0, 12)}`;
+    const memoryId = `mem_${sha256Hex(projectKey + ":" + patternKey).slice(0, 12)}`;
     const ts = nowNs();
     const badSnippet =
       failureMode === "line"
@@ -879,11 +1154,16 @@ export class TrajectStore {
     const content = `[${ruleId}] ${filePath}:${expected.line} (${symbol}) guardrail for ${failureMode}: ${reason}. Never repeat (${badSnippet}); anchor exact line ${expected.line}, symbol ${expected.symbol}, calls ${JSON.stringify(expected.apis || [])}.`;
 
     const existing = this.sql
-      .prepare(`SELECT memory_id, salience, hit_count FROM memories WHERE pattern_key = ?`)
-      .get(patternKey);
+      .prepare(
+        `SELECT memory_id, salience, hit_count FROM memories WHERE project_key = ? AND pattern_key = ?`,
+      )
+      .get(projectKey, patternKey);
 
     if (existing) {
-      const nextSalience = Math.min(1.0, Number(((existing.salience || 0.85) + 0.03).toFixed(3)));
+      const nextSalience = Math.min(
+        1.0,
+        Number(((existing.salience || 0.85) + 0.03).toFixed(3)),
+      );
       this.sql
         .prepare(
           `UPDATE memories SET salience = ?, valid_from_ns = ?, active = 1, source_trace_id = ?, content = ? WHERE memory_id = ?`,
@@ -893,13 +1173,14 @@ export class TrajectStore {
       this.sql
         .prepare(
           `INSERT INTO memories (
-            memory_id, tier, user_id, agent_name, rule_id, file_path, symbol,
+            memory_id, project_key, tier, user_id, agent_name, rule_id, file_path, symbol,
             failure_mode, pattern_key, confidence, salience, valid_from_ns,
             active, hit_count, source_trace_id, content
-          ) VALUES (?, 'PROCEDURAL', 'veripatch', 'veripatch-agent', ?, ?, ?, ?, ?, 1.0, 0.92, ?, 1, 0, ?, ?)`,
+          ) VALUES (?, ?, 'PROCEDURAL', 'veripatch', 'veripatch-agent', ?, ?, ?, ?, ?, 1.0, 0.92, ?, 1, 0, ?, ?)`,
         )
         .run(
           memoryId,
+          projectKey,
           ruleId,
           filePath,
           symbol,
@@ -911,7 +1192,7 @@ export class TrajectStore {
         );
     }
 
-    const ruleNodeId = `rule_${ruleId}`;
+    const ruleNodeId = `rule_${projectKey}_${ruleId}`;
     this.sql
       .prepare(
         `INSERT OR IGNORE INTO memory_edges (from_id, relation, to_id, created_ns) VALUES (?, 'guards_rule', ?, ?)`,
@@ -919,7 +1200,7 @@ export class TrajectStore {
       .run(memoryId, ruleNodeId, ts);
 
     // Persist into official TrajectDB Edge WASM cognitive memory + 1-hop knowledge graph
-    this.wasm.remember(memoryId, "veripatch", content, {
+    this.wasm.remember(memoryId, projectKey, content, {
       validFromMs: Date.now(),
       importance: 0.95,
     });
@@ -932,7 +1213,15 @@ export class TrajectStore {
       .get(memoryId);
   }
 
-  recallGuardrails({ rule = "", file = "", symbol = "", mode = "", query = "", topK = 5 } = {}) {
+  recallGuardrails({
+    projectKey = "sample",
+    rule = "",
+    file = "",
+    symbol = "",
+    mode = "",
+    query = "",
+    topK = 5,
+  } = {}) {
     const cleanFile = sanitizeRelPath(file);
     const searchQuery =
       query ||
@@ -940,9 +1229,13 @@ export class TrajectStore {
         .filter(Boolean)
         .join(" ");
 
+    this.refresh();
     let wasmHits = [];
     try {
-      wasmHits = this.wasm.recall("veripatch", searchQuery, { topK: Math.max(topK, 8) }) || [];
+      wasmHits =
+        this.wasm.recall(projectKey, searchQuery, {
+          topK: Math.max(topK, 8),
+        }) || [];
     } catch {
       wasmHits = [];
     }
@@ -953,7 +1246,7 @@ export class TrajectStore {
       rows = this.sql
         .prepare(
           `SELECT * FROM memories
-           WHERE active = 1
+           WHERE project_key = ? AND active = 1
              AND (
                (? != '' AND rule_id = ?)
                OR (? != '' AND file_path = ?)
@@ -962,23 +1255,36 @@ export class TrajectStore {
            ORDER BY salience DESC, hit_count DESC, valid_from_ns DESC
            LIMIT ?`,
         )
-        .all(rule, rule, cleanFile, cleanFile, symbol, symbol, topK);
+        .all(
+          projectKey,
+          rule,
+          rule,
+          cleanFile,
+          cleanFile,
+          symbol,
+          symbol,
+          topK,
+        );
     } else if (searchQuery) {
       const like = `%${searchQuery}%`;
       rows = this.sql
         .prepare(
           `SELECT * FROM memories
-           WHERE active = 1
+           WHERE project_key = ? AND active = 1
              AND (content LIKE ? OR rule_id LIKE ? OR file_path LIKE ? OR failure_mode LIKE ? OR symbol LIKE ?)
            ORDER BY salience DESC, hit_count DESC, valid_from_ns DESC
            LIMIT ?`,
         )
-        .all(like, like, like, like, like, topK);
+        .all(projectKey, like, like, like, like, like, topK);
       if (!rows.length && wasmHits.length) {
         const ids = wasmHits.map((h) => h.id);
         rows = ids
           .map((id) =>
-            this.sql.prepare(`SELECT * FROM memories WHERE memory_id = ? AND active = 1`).get(id),
+            this.sql
+              .prepare(
+                `SELECT * FROM memories WHERE memory_id = ? AND project_key = ? AND active = 1`,
+              )
+              .get(id, projectKey),
           )
           .filter(Boolean)
           .slice(0, topK);
@@ -986,15 +1292,17 @@ export class TrajectStore {
     } else {
       rows = this.sql
         .prepare(
-          `SELECT * FROM memories WHERE active = 1 ORDER BY salience DESC, hit_count DESC, valid_from_ns DESC LIMIT ?`,
+          `SELECT * FROM memories WHERE project_key = ? AND active = 1 ORDER BY salience DESC, hit_count DESC, valid_from_ns DESC LIMIT ?`,
         )
-        .all(topK);
+        .all(projectKey, topK);
     }
 
     return rows.map((row) => ({
       ...row,
       active: Boolean(row.active),
-      bm25_score: Number((wasmScoreById.get(row.memory_id) ?? row.salience * 0.1).toFixed(5)),
+      bm25_score: Number(
+        (wasmScoreById.get(row.memory_id) ?? row.salience * 0.1).toFixed(5),
+      ),
       mode_match: Boolean(mode && row.failure_mode === mode),
     }));
   }
@@ -1007,89 +1315,97 @@ export class TrajectStore {
     for (const id of memoryIds) stmt.run(id);
   }
 
-  createBranchRecord({
-    sourceTraceId,
-    fromStep = 0,
-    promptPolicy = "strict-citation",
-    modelPolicy = "local-deterministic",
-    name = "",
-    description = "",
-  }) {
-    const t0 = performance.now();
-    const srcSpans = this.sql
-      .prepare(`SELECT * FROM spans WHERE trace_id = ? ORDER BY step_index ASC`)
-      .all(sourceTraceId);
-    if (!srcSpans.length) {
-      throw Error(`Source trace not found in TrajectDB: ${sourceTraceId}`);
-    }
-    const clampedStep = Math.max(0, Math.min(Number(fromStep) || 0, srcSpans.length - 1));
-    const ckpt = this.sql
+  restorePrefix(traceId, fromStep) {
+    const rows = this.sql
       .prepare(
-        `SELECT * FROM checkpoints WHERE trace_id = ? AND step_index <= ? ORDER BY step_index DESC LIMIT 1`,
+        `SELECT s.*, c.tool_cassettes, c.merkle_head_hash AS checkpoint_head
+      FROM spans s JOIN checkpoints c USING(trace_id,step_index)
+      WHERE s.trace_id=? AND s.step_index<? ORDER BY s.step_index`,
       )
-      .get(sourceTraceId, clampedStep);
-
-    const ruleId = srcSpans[0].rule_id || "trace";
-    const shortId = randomUUID().slice(0, 6);
-    const branchName =
-      name ||
-      `fork/${ruleId.toLowerCase()}-s${clampedStep}-${promptPolicy}-${shortId}`;
-    const branchId = `br_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
-    const merkleRoot =
-      ckpt?.merkle_head_hash || srcSpans[0].merkle_head_hash || sha256Hex(sourceTraceId);
-    const createdNs = nowNs();
-    const forkLatencyUs = Number(((performance.now() - t0) * 1000).toFixed(2));
-
-    this.sql
-      .prepare(
-        `INSERT INTO branches (
-          branch_id, name, parent, source_trace_id, fork_trace_id, fork_step,
-          prompt_policy, model_policy, description, merkle_root,
-          segment_bytes_copied, shared_prefix_steps, fork_latency_us, created_ns
-        ) VALUES (?, ?, 'main', ?, '', ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
-      )
-      .run(
-        branchId,
-        branchName,
-        sourceTraceId,
-        clampedStep,
-        promptPolicy,
-        modelPolicy,
-        description ||
-          `CoW fork from ${sourceTraceId.slice(0, 10)} at step ${clampedStep} (${promptPolicy})`,
-        merkleRoot,
-        clampedStep,
-        forkLatencyUs,
-        createdNs,
+      .all(traceId, fromStep);
+    if (
+      rows.length !== fromStep ||
+      rows.some((s, i) => s.step_index !== i || !s.project_key)
+    )
+      throw Object.assign(Error("Missing replay state. Run a fresh review."), {
+        status: 409,
+      });
+    if (!fromStep) return [];
+    this.refresh();
+    const messages = this.wasm.reconstructConversation(
+      rows.at(-1).checkpoint_head,
+    );
+    if (messages.length !== fromStep) throw Error("Missing checkpoint turns");
+    return rows.map((s, i) => {
+      const { name, input, output, projectKey, version } = JSON.parse(
+        messages[i].content,
       );
-
-    return this.sql
-      .prepare(`SELECT * FROM branches WHERE branch_id = ?`)
-      .get(branchId);
+      if (
+        name !== s.name ||
+        input !== s.tool_args ||
+        output !== s.tool_result ||
+        projectKey !== s.project_key ||
+        version !== s.version
+      )
+        throw Error("Checkpoint does not match the original span");
+      return {
+        ...s,
+        merkle_head_hash: s.checkpoint_head,
+        value: JSON.parse(s.tool_cassettes).value,
+      };
+    });
   }
 
-  attachForkTrace(branchId, forkTraceId) {
-    this.sql
-      .prepare(`UPDATE branches SET fork_trace_id = ? WHERE branch_id = ?`)
-      .run(forkTraceId, branchId);
+  mainPolicy(projectKey) {
     return this.sql
-      .prepare(`SELECT * FROM branches WHERE branch_id = ?`)
-      .get(branchId);
+      .prepare(
+        "SELECT * FROM promotions WHERE project_key=? ORDER BY rowid DESC LIMIT 1",
+      )
+      .get(projectKey);
   }
 
-  mergeBranch(branchIdOrName) {
-    const branch = this.sql
-      .prepare(`SELECT * FROM branches WHERE branch_id = ? OR name = ?`)
-      .get(branchIdOrName, branchIdOrName);
-    if (!branch) throw Error(`Branch not found: ${branchIdOrName}`);
-    if (branch.merged_into) return branch;
-    const ts = nowNs();
-    this.sql
-      .prepare(`UPDATE branches SET merged_into = 'main', merged_ns = ? WHERE branch_id = ?`)
-      .run(ts, branch.branch_id);
-    return this.sql
-      .prepare(`SELECT * FROM branches WHERE branch_id = ?`)
-      .get(branch.branch_id);
+  mergeBranch(branchIdOrName, projectKey) {
+    return transaction(this.sql, () => {
+      const branch = this.sql
+        .prepare("SELECT * FROM branches WHERE branch_id=? OR name=?")
+        .get(branchIdOrName, branchIdOrName);
+      if (!branch) throw Error("Branch not found");
+      const trace = this.getTraceDetail(branch.fork_trace_id)?.trace;
+      if (
+        !trace?.project_key ||
+        (projectKey && trace.project_key !== projectKey)
+      )
+        throw Error("Trace not found");
+      if (branch.merged_into) return branch;
+      if (
+        !["pending", "applied"].includes(trace.gate_status) ||
+        trace.fi_eval_score !== 1 ||
+        branch.prompt_policy === "baseline-v1"
+      )
+        throw Object.assign(
+          Error("Only verified, passing reviews can be promoted."),
+          { status: 409 },
+        );
+      this.refresh();
+      this.wasm.reconstructConversation(trace.merkle_head_hash);
+      const ts = nowNs();
+      this.sql
+        .prepare("INSERT INTO promotions VALUES(?,?,?,?,?,?)")
+        .run(
+          branch.branch_id,
+          trace.project_key,
+          trace.trace_id,
+          branch.prompt_policy,
+          branch.model_policy,
+          ts,
+        );
+      this.sql
+        .prepare(
+          "UPDATE branches SET merged_into='main', merged_ns=? WHERE branch_id=?",
+        )
+        .run(ts, branch.branch_id);
+      return { ...branch, merged_into: "main", merged_ns: ts };
+    });
   }
 
   diffTrajectories(baseTraceId, targetTraceId, branchMeta = null) {
@@ -1100,11 +1416,19 @@ export class TrajectStore {
       .prepare(`SELECT * FROM spans WHERE trace_id = ? ORDER BY step_index ASC`)
       .all(targetTraceId);
     if (!baseSpans.length) throw Error(`Base trace not found: ${baseTraceId}`);
-    if (!targetSpans.length) throw Error(`Target trace not found: ${targetTraceId}`);
+    if (!targetSpans.length)
+      throw Error(`Target trace not found: ${targetTraceId}`);
 
+    branchMeta ??= this.sql
+      .prepare(
+        "SELECT * FROM branches WHERE source_trace_id=? AND fork_trace_id=?",
+      )
+      .get(baseTraceId, targetTraceId);
     const getScoresMap = (tid) => {
       const rows = this.sql
-        .prepare(`SELECT name, value_num, pass FROM scores WHERE trace_id = ?`)
+        .prepare(
+          `SELECT name, value_num, pass FROM scores WHERE trace_id = ? AND evaluator_version='veripatch-local-v2'`,
+        )
         .all(tid);
       return Object.fromEntries(rows.map((r) => [r.name, r.value_num]));
     };
@@ -1113,34 +1437,52 @@ export class TrajectStore {
     const targetScores = getScoresMap(targetTraceId);
     const forkStep =
       branchMeta?.fork_step ??
-      targetSpans.find((s) => Number.isInteger(s.forked_from_step))?.forked_from_step ??
+      targetSpans.find((s) => Number.isInteger(s.forked_from_step))
+        ?.forked_from_step ??
       0;
 
+    const sharedStates = new Set(
+      this.sql
+        .prepare(
+          `SELECT a.step_index FROM checkpoints a JOIN checkpoints b ON a.step_index=b.step_index AND a.merkle_head_hash=b.merkle_head_hash AND a.tool_cassettes=b.tool_cassettes WHERE a.trace_id=? AND b.trace_id=?`,
+        )
+        .all(baseTraceId, targetTraceId)
+        .map((row) => row.step_index),
+    );
     const maxLen = Math.max(baseSpans.length, targetSpans.length);
     const steps = [];
     for (let i = 0; i < maxLen; i++) {
       const a = baseSpans[i] || null;
       const b = targetSpans[i] || null;
       let status = "modified";
-      if (i < forkStep && a && b && a.name === b.name) {
+      const same =
+        a &&
+        b &&
+        a.name === b.name &&
+        a.tool_args === b.tool_args &&
+        a.tool_result === b.tool_result &&
+        a.citation_verdict === b.citation_verdict &&
+        a.status === b.status;
+      if (
+        i < forkStep &&
+        same &&
+        a.span_id === b.span_id &&
+        b.shared_from === baseTraceId &&
+        sharedStates.has(i) &&
+        steps.every((row) => row.diffStatus === "shared_prefix")
+      ) {
         status = "shared_prefix";
       } else if (a && !b) {
         status = "eliminated";
       } else if (!a && b) {
         status = "added";
-      } else if (
-        a &&
-        b &&
-        a.name === b.name &&
-        a.citation_verdict === b.citation_verdict &&
-        a.status === b.status
-      ) {
+      } else if (same) {
         status = "identical";
       }
       steps.push({
         step: i,
         diffStatus: status,
-        zeroCopyShared: status === "shared_prefix",
+        shared: status === "shared_prefix",
         base: a
           ? {
               spanId: a.span_id,
@@ -1169,41 +1511,71 @@ export class TrajectStore {
     }
 
     const countHallucinations = (list) =>
-      list.filter((s) => s.citation_verdict === "HALLUCINATION_DETECTED").length;
+      list.filter((s) => s.citation_verdict === "HALLUCINATION_DETECTED")
+        .length;
     const countAttempts = (list) =>
-      list.filter((s) => s.name === "Propose diff" || s.name === "Correct citation").length;
+      list.filter(
+        (s) => s.name === "Propose diff" || s.name === "Correct citation",
+      ).length;
     const sumMs = (list) =>
-      Number(list.reduce((acc, s) => acc + (s.duration_ms || 0), 0).toFixed(2));
+      Number(
+        list
+          .reduce((acc, s) => acc + (s.shared_from ? 0 : s.duration_ms), 0)
+          .toFixed(2),
+      );
     const countMemGuards = (list) =>
-      list.filter((s) => s.guardrail_triggered === 1 && s.guardrail_policy.startsWith("memory:")).length;
+      list.filter(
+        (s) =>
+          s.guardrail_triggered === 1 &&
+          s.guardrail_policy.startsWith("memory:"),
+      ).length;
 
     const baseHalluc = countHallucinations(baseSpans);
     const targetHalluc = countHallucinations(targetSpans);
-    const baseEval = Number((baseScores.fi_eval_composite ?? baseSpans[0].fi_eval_score ?? 0).toFixed(4));
-    const targetEval = Number((targetScores.fi_eval_composite ?? targetSpans[0].fi_eval_score ?? 0).toFixed(4));
-    const baseQuality = Number((baseScores.trajectory_quality ?? baseEval).toFixed(4));
-    const targetQuality = Number((targetScores.trajectory_quality ?? targetEval).toFixed(4));
-    const baseFirstPass = Number(baseScores.first_pass_citation ?? (baseHalluc === 0 ? 1 : 0));
-    const targetFirstPass = Number(targetScores.first_pass_citation ?? (targetHalluc === 0 ? 1 : 0));
+    const baseEval = Number(
+      (baseScores.fi_eval_composite ?? baseSpans[0].fi_eval_score ?? 0).toFixed(
+        4,
+      ),
+    );
+    const targetEval = Number(
+      (
+        targetScores.fi_eval_composite ??
+        targetSpans[0].fi_eval_score ??
+        0
+      ).toFixed(4),
+    );
+    const baseQuality = Number(
+      (baseScores.trajectory_quality ?? baseEval).toFixed(4),
+    );
+    const targetQuality = Number(
+      (targetScores.trajectory_quality ?? targetEval).toFixed(4),
+    );
+    const baseFirstPass = Number(
+      baseScores.first_pass_citation ?? (baseHalluc === 0 ? 1 : 0),
+    );
+    const targetFirstPass = Number(
+      targetScores.first_pass_citation ?? (targetHalluc === 0 ? 1 : 0),
+    );
 
     return {
       baseTraceId,
       targetTraceId,
       branch: branchMeta || null,
       forkStep,
-      zeroCopy: {
-        segmentBytesCopied: branchMeta?.segment_bytes_copied ?? 0,
-        sharedPrefixSteps: forkStep,
-        forkLatencyUs: branchMeta?.fork_latency_us ?? 0,
-        merkleRoot: branchMeta?.merkle_root || baseSpans[0].merkle_head_hash,
+      reuse: {
+        sharedPrefixSteps: steps.filter((s) => s.shared).length,
+        reusedPrefixTurns: branchMeta?.reused_prefix_turns,
+        physicalBytesAdded: branchMeta?.physical_bytes_added,
+        merkleRoot: branchMeta?.merkle_root,
       },
       summary: {
+        evaluator: "veripatch-local-v2",
         ruleId: baseSpans[0].rule_id,
         filePath: baseSpans[0].file_path,
-        basePolicy: baseSpans[0].prompt_version,
-        targetPolicy: targetSpans[0].prompt_version,
-        baseModel: baseSpans[0].model,
-        targetModel: targetSpans[0].model,
+        basePolicy: baseSpans.at(-1).prompt_version,
+        targetPolicy: targetSpans.at(-1).prompt_version,
+        baseModel: baseSpans.at(-1).model,
+        targetModel: targetSpans.at(-1).model,
         hallucinations: {
           base: baseHalluc,
           target: targetHalluc,
@@ -1275,9 +1647,9 @@ export class TrajectStore {
     );
   }
 
-  executeQuery(rawSql) {
+  executeQuery(rawSql, projectKey = "sample") {
     const t0 = performance.now();
-    const stmt = splitSingleStatement(rawSql);
+    const { stmt, mask } = splitSingleStatement(rawSql);
     const upper = stmt.toUpperCase();
 
     const finish = (engine, columns, rows) => {
@@ -1285,7 +1657,7 @@ export class TrajectStore {
       try {
         this.sql
           .prepare(
-            `INSERT INTO query_log (query_id, sql_text, engine, row_count, elapsed_ms, created_ns) VALUES (?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO query_log (query_id, sql_text, engine, row_count, elapsed_ms, created_ns,project_key) VALUES (?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             `q_${randomUUID().slice(0, 10)}`,
@@ -1294,6 +1666,7 @@ export class TrajectStore {
             rows.length,
             elapsedMs,
             nowNs(),
+            projectKey,
           );
       } catch {}
       return {
@@ -1308,29 +1681,37 @@ export class TrajectStore {
 
     // ATQL 1: SHOW TABLES
     if (/^SHOW\s+TABLES$/i.test(stmt)) {
-      const rows = [
-        { table_name: "spans", engine: "NativeColumnar (.tdb + sqlite)", description: "LLM, tool, guardrail, and evaluator step spans" },
-        { table_name: "traces", engine: "NativeRollup", description: "Trace-level rollup with hallucinations, latency, and eval scores" },
-        { table_name: "scores", engine: "NativeLSM", description: "Future AGI ai-evaluation & guardrail metric overlay" },
-        { table_name: "branches", engine: "CoWBranchCatalog", description: "Zero-copy step-level counterfactual trajectory branches" },
-        { table_name: "checkpoints", engine: "MerkleCheckpoint", description: "Step-level replay checkpoints and tool cassettes" },
-        { table_name: "memories", engine: "BiTemporalMemory", description: "Failure-to-Memory procedural guardrails (WASM + SQLite)" },
-        { table_name: "memory_edges", engine: "MemoryGraph", description: "1-hop knowledge graph links from failure memories to rules" },
-        { table_name: "query_log", engine: "SystemLog", description: "Recent SQL and ATQL query execution history" },
-      ];
-      return finish("TrajectDB ATQL", ["table_name", "engine", "description"], rows);
+      const rows = this.sql
+        .prepare(
+          "SELECT name AS table_name, type FROM sqlite_schema WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )
+        .all()
+        .map(({ table_name, type }) => ({
+          table_name,
+          engine: ["spans", "memories", "memory_edges"].includes(table_name)
+            ? "SQLite + TrajectDB WASM"
+            : "SQLite",
+          description: type,
+        }));
+      return finish(
+        "TrajectDB ATQL",
+        ["table_name", "engine", "description"],
+        rows,
+      );
     }
 
     // ATQL 2: SHOW BRANCHES
     if (/^SHOW\s+BRANCHES$/i.test(stmt)) {
       const rows = this.sql
         .prepare(
-          `SELECT branch_id, name, parent, source_trace_id, fork_trace_id, fork_step, prompt_policy, model_policy, segment_bytes_copied, shared_prefix_steps, fork_latency_us, merged_into FROM branches ORDER BY created_ns DESC LIMIT 100`,
+          `SELECT branch_id, name, parent, source_trace_id, fork_trace_id, fork_step, prompt_policy, model_policy, shared_prefix_steps, reused_prefix_turns, physical_bytes_added, merged_into FROM branches WHERE source_trace_id IN (SELECT trace_id FROM traces WHERE project_key=?) ORDER BY created_ns DESC LIMIT 100`,
         )
-        .all();
+        .all(projectKey);
       return finish(
         "TrajectDB ATQL",
-        rows.length ? Object.keys(rows[0]) : ["branch_id", "name", "prompt_policy"],
+        rows.length
+          ? Object.keys(rows[0])
+          : ["branch_id", "name", "prompt_policy"],
         rows,
       );
     }
@@ -1340,11 +1721,15 @@ export class TrajectStore {
     if (showQueries) {
       const lim = Math.min(100, Math.max(1, Number(showQueries[1] || 25)));
       const rows = this.sql
-        .prepare(`SELECT query_id, engine, row_count, elapsed_ms, sql_text FROM query_log ORDER BY created_ns DESC LIMIT ?`)
-        .all(lim);
+        .prepare(
+          `SELECT query_id, engine, row_count, elapsed_ms, sql_text FROM query_log WHERE project_key=? ORDER BY created_ns DESC LIMIT ?`,
+        )
+        .all(projectKey, lim);
       return finish(
         "TrajectDB ATQL",
-        rows.length ? Object.keys(rows[0]) : ["query_id", "engine", "row_count", "elapsed_ms", "sql_text"],
+        rows.length
+          ? Object.keys(rows[0])
+          : ["query_id", "engine", "row_count", "elapsed_ms", "sql_text"],
         rows,
       );
     }
@@ -1362,6 +1747,7 @@ export class TrajectStore {
         "memories",
         "memory_edges",
         "query_log",
+        "promotions",
       ]);
       if (!allowed.has(tbl)) throw Error(`Unknown TrajectDB table: ${tbl}`);
       const cols = this.sql.prepare(`PRAGMA table_info(${tbl})`).all();
@@ -1371,13 +1757,18 @@ export class TrajectStore {
         nullable: c.notnull ? "NO" : "YES",
         primary_key: c.pk ? "YES" : "NO",
       }));
-      return finish("TrajectDB ATQL", ["column", "type", "nullable", "primary_key"], rows);
+      return finish(
+        "TrajectDB ATQL",
+        ["column", "type", "nullable", "primary_key"],
+        rows,
+      );
     }
 
     // ATQL 5: SHOW TREE '<trace_id>'
     const treeMatch = stmt.match(/^SHOW\s+TREE\s+'([^']+)'$/i);
     if (treeMatch) {
       const tid = treeMatch[1];
+      this.checkProject(tid, projectKey);
       const rows = this.sql
         .prepare(
           `SELECT step_index, branch, name, kind, tool_name, citation_verdict, status, duration_ms, guardrail_policy, SUBSTR(merkle_head_hash, 1, 12) AS merkle_prefix FROM spans WHERE trace_id = ? ORDER BY step_index ASC`,
@@ -1385,7 +1776,9 @@ export class TrajectStore {
         .all(tid);
       return finish(
         "TrajectDB ATQL",
-        rows.length ? Object.keys(rows[0]) : ["step_index", "name", "kind", "citation_verdict", "duration_ms"],
+        rows.length
+          ? Object.keys(rows[0])
+          : ["step_index", "name", "kind", "citation_verdict", "duration_ms"],
         rows,
       );
     }
@@ -1395,6 +1788,7 @@ export class TrajectStore {
       /^DIFF\s+TRAJECTOR(?:Y|IES)\s+'([^']+)'\s+VS\s+'([^']+)'$/i,
     );
     if (diffMatch) {
+      for (const id of diffMatch.slice(1)) this.checkProject(id, projectKey);
       const diff = this.diffTrajectories(diffMatch[1], diffMatch[2]);
       const rows = diff.steps.map((s) => ({
         step: s.step,
@@ -1418,25 +1812,22 @@ export class TrajectStore {
     if (replayMatch) {
       const tid = replayMatch[1];
       const stepNum = Number(replayMatch[2]);
-      const ckpt = this.sql
-        .prepare(`SELECT * FROM checkpoints WHERE trace_id = ? AND step_index = ?`)
-        .get(tid, stepNum);
-      if (!ckpt) throw Error(`Checkpoint not found for trace ${tid} at step ${stepNum}.`);
-      const remaining = this.sql
-        .prepare(`SELECT COUNT(*) AS n FROM spans WHERE trace_id = ? AND step_index >= ?`)
-        .get(tid, stepNum);
-      const rows = [
-        {
-          checkpoint_id: ckpt.checkpoint_id,
-          trace_id: ckpt.trace_id,
-          step: ckpt.step_index,
-          span_name: ckpt.span_name,
-          reconstructed_msgs: JSON.parse(ckpt.reconstructed_msgs || "[]").length,
-          remaining_steps: remaining?.n ?? 0,
-          merkle_head: ckpt.merkle_head_hash.slice(0, 16),
-        },
-      ];
-      return finish("TrajectDB ATQL", Object.keys(rows[0]), rows);
+      this.checkProject(tid, projectKey);
+      const spans = this.getTraceDetail(tid).spans;
+      if (!spans[stepNum]) throw Error("Invalid replay step.");
+      this.restorePrefix(tid, stepNum);
+      const rows = this.sql
+        .prepare(
+          `SELECT s.step_index AS step, s.name, s.tool_args AS input, s.tool_result AS output, s.citation_verdict AS verdict, c.merkle_head_hash AS head_after_step
+        FROM spans s JOIN checkpoints c USING(trace_id,step_index)
+        WHERE s.trace_id=? AND s.step_index>=? ORDER BY s.step_index`,
+        )
+        .all(tid, stepNum);
+      return finish(
+        "Recorded replay (read-only, no execution)",
+        Object.keys(rows[0]),
+        rows,
+      );
     }
 
     // ATQL 8: RECALL MEMORY '<query>' [LIMIT N]
@@ -1446,7 +1837,7 @@ export class TrajectStore {
     if (recallMatch) {
       const q = recallMatch[1];
       const lim = Math.min(50, Math.max(1, Number(recallMatch[2] || 10)));
-      const hits = this.recallGuardrails({ query: q, topK: lim });
+      const hits = this.recallGuardrails({ projectKey, query: q, topK: lim });
       const rows = hits.map((m) => ({
         memory_id: m.memory_id,
         tier: m.tier,
@@ -1461,7 +1852,16 @@ export class TrajectStore {
         "TrajectDB WASM+SQL",
         rows.length
           ? Object.keys(rows[0])
-          : ["memory_id", "tier", "rule_id", "failure_mode", "salience", "bm25_score", "hit_count", "content"],
+          : [
+              "memory_id",
+              "tier",
+              "rule_id",
+              "failure_mode",
+              "salience",
+              "bm25_score",
+              "hit_count",
+              "content",
+            ],
         rows,
       );
     }
@@ -1474,43 +1874,99 @@ export class TrajectStore {
     }
     const forbidden =
       /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|ATTACH|DETACH|PRAGMA|VACUUM|REINDEX|REPLACE|TRIGGER|LOAD_EXTENSION)\b/i;
-    if (forbidden.test(stmt)) {
-      throw Error("Write or schema-mutating SQL is blocked in the read-only query console.");
-    }
-
-    let executableSql = stmt;
-    let engineLabel = "TrajectDB SQL";
-    // Rewrite ATQL `TRAJECTORY '...'` predicate via official WASM `matchTrajectory`
-    const trajPatternRe = /\bTRAJECTORY\s+'([^']+)'/gi;
-    if (trajPatternRe.test(executableSql)) {
-      engineLabel = "TrajectDB ATQL+WASM";
-      executableSql = executableSql.replace(
-        /\bTRAJECTORY\s+'([^']+)'/gi,
-        (_, pattern) => {
-          const matchedIds = this.matchTrajectoryPattern(pattern);
-          if (!matchedIds.length) return "1 = 0";
-          const escaped = matchedIds
-            .map((id) => "'" + String(id).replace(/'/g, "''") + "'")
-            .join(", ");
-          return `trace_id IN (${escaped})`;
-        },
+    if (forbidden.test(mask)) {
+      throw Error(
+        "Write or schema-mutating SQL is blocked in the read-only query console.",
       );
     }
 
-    const prepared = this.sql.prepare(executableSql);
-    const allRows = prepared.all();
-    const capped = allRows.slice(0, MAX_SQL_ROWS);
-    const columns = capped.length
-      ? Object.keys(capped[0])
-      : (prepared.columns?.() || []).map((c) => c.name);
-    return finish(engineLabel, columns, capped);
+    let engineLabel = "SQLite";
+    let sources;
+    const executableSql = stmt.replace(
+      /\bTRAJECTORY\s+'([^']+)'/gi,
+      (match, pattern, offset) => {
+        if (!/^TRAJECTORY/i.test(mask.slice(offset))) return match;
+        const { ids, wasm, sequence } = this.matchTrajectoryPattern(
+          pattern,
+          projectKey,
+        );
+        sources = { wasm, sequence };
+        engineLabel = `SQLite sequence (${sequence.length}) + TrajectDB WASM (${wasm.length})`;
+        if (!ids.length) return "1 = 0";
+        return (
+          "trace_id IN (" +
+          ids.map((id) => "'" + id.replace(/'/g, "''") + "'").join(", ") +
+          ")"
+        );
+      },
+    );
+    const reader = this.reader(projectKey);
+    try {
+      const prepared = reader.prepare(executableSql);
+      const capped = [];
+      for (const row of prepared.iterate()) {
+        capped.push(row);
+        if (capped.length === MAX_SQL_ROWS) break;
+      }
+      const columns = capped.length
+        ? Object.keys(capped[0])
+        : (prepared.columns?.() || []).map((c) => c.name);
+      return { ...finish(engineLabel, columns, capped), sources };
+    } finally {
+      reader.close();
+    }
   }
 
-  matchTrajectoryPattern(pattern) {
+  checkProject(traceId, projectKey) {
+    if (
+      !this.sql
+        .prepare("SELECT 1 FROM spans WHERE trace_id=? AND project_key=?")
+        .get(traceId, projectKey)
+    )
+      throw Object.assign(Error("Trace not found in this project."), {
+        status: 404,
+      });
+  }
+
+  reader(projectKey) {
+    const db = new DatabaseSync(this.sqlitePath, { readOnly: true });
+    db.function("current_project", () => projectKey);
+    for (const name of [
+      "spans",
+      "traces",
+      "memories",
+      "query_log",
+      "promotions",
+    ]) {
+      db.exec(
+        `CREATE TEMP VIEW ${name} AS SELECT * FROM main.${name} WHERE project_key=current_project()`,
+      );
+    }
+    for (const name of ["scores", "checkpoints", "branches"]) {
+      const col = name === "branches" ? "source_trace_id" : "trace_id";
+      db.exec(
+        `CREATE TEMP VIEW ${name} AS SELECT * FROM main.${name} WHERE ${col} IN (SELECT trace_id FROM temp.spans)`,
+      );
+    }
+    db.exec(
+      "CREATE TEMP VIEW memory_edges AS SELECT * FROM main.memory_edges WHERE from_id IN (SELECT memory_id FROM temp.memories); PRAGMA query_only=ON",
+    );
+    return db;
+  }
+
+  matchTrajectoryPattern(pattern, projectKey) {
+    this.refresh();
+    const eligible = new Set(
+      this.sql
+        .prepare("SELECT DISTINCT trace_id FROM spans WHERE project_key=?")
+        .all(projectKey)
+        .map((r) => r.trace_id),
+    );
+    const sequence = [];
     const wasmMatched = new Set();
     try {
       for (const tid of this.wasm.matchTrajectory(pattern) || []) {
-        wasmMatched.add(tid);
+        if (eligible.has(tid)) wasmMatched.add(tid);
       }
     } catch {}
     // Also evaluate structural `A -> B` / `A >> B` over SQLite spans for full fidelity
@@ -1518,11 +1974,13 @@ export class TrajectStore {
       .split(/\s*(?:->|>>)\s*/)
       .map((t) => t.trim())
       .filter(Boolean);
-    if (!tokens.length) return [...wasmMatched];
+    if (!tokens.length) throw Error("Empty trajectory pattern");
 
     const allSpans = this.sql
-      .prepare(`SELECT trace_id, kind, name, status, citation_verdict FROM spans ORDER BY trace_id, step_index ASC`)
-      .all();
+      .prepare(
+        `SELECT trace_id, kind, name, status, citation_verdict FROM spans WHERE project_key=? ORDER BY trace_id, step_index ASC`,
+      )
+      .all(projectKey);
     const byTrace = new Map();
     for (const row of allSpans) {
       if (!byTrace.has(row.trace_id)) byTrace.set(row.trace_id, []);
@@ -1548,19 +2006,25 @@ export class TrajectStore {
         if (matchesToken(s, tokens[cursor])) {
           cursor++;
           if (cursor === tokens.length) {
-            wasmMatched.add(tid);
+            sequence.push(tid);
             break;
           }
         }
       }
     }
-    return [...wasmMatched];
+    return {
+      ids: [...new Set([...wasmMatched, ...sequence])],
+      wasm: [...wasmMatched],
+      sequence,
+    };
   }
 
-  listTraces(limit = 40) {
+  listTraces(limit = 40, projectKey = "sample") {
     return this.sql
-      .prepare(`SELECT * FROM traces ORDER BY start_ns DESC LIMIT ?`)
-      .all(limit);
+      .prepare(
+        `SELECT * FROM traces WHERE project_key=? ORDER BY start_ns DESC LIMIT ?`,
+      )
+      .all(projectKey, limit);
   }
 
   getTraceDetail(traceId) {
@@ -1575,29 +2039,39 @@ export class TrajectStore {
       .prepare(`SELECT * FROM scores WHERE trace_id = ? ORDER BY name ASC`)
       .all(traceId);
     const checkpoints = this.sql
-      .prepare(`SELECT checkpoint_id, step_index, span_name, SUBSTR(merkle_head_hash, 1, 16) AS merkle_prefix FROM checkpoints WHERE trace_id = ? ORDER BY step_index ASC`)
+      .prepare(
+        `SELECT checkpoint_id, step_index, span_name, SUBSTR(merkle_head_hash, 1, 16) AS merkle_prefix FROM checkpoints WHERE trace_id = ? ORDER BY step_index ASC`,
+      )
       .all(traceId);
     const branches = this.sql
-      .prepare(`SELECT * FROM branches WHERE source_trace_id = ? OR fork_trace_id = ? ORDER BY created_ns DESC`)
+      .prepare(
+        `SELECT * FROM branches WHERE source_trace_id = ? OR fork_trace_id = ? ORDER BY created_ns DESC`,
+      )
       .all(traceId, traceId);
     return { trace, spans, scores, checkpoints, branches };
   }
 
-  listBranches(limit = 30) {
+  listBranches(limit = 30, projectKey = "sample") {
     return this.sql
-      .prepare(`SELECT * FROM branches ORDER BY created_ns DESC LIMIT ?`)
-      .all(limit);
+      .prepare(
+        `SELECT * FROM branches WHERE source_trace_id IN (SELECT trace_id FROM traces WHERE project_key=?) ORDER BY created_ns DESC LIMIT ?`,
+      )
+      .all(projectKey, limit);
   }
 
-  listMemories(limit = 50) {
+  listMemories(limit = 50, projectKey = "sample") {
     return this.sql
-      .prepare(`SELECT * FROM memories WHERE active = 1 ORDER BY salience DESC, hit_count DESC, valid_from_ns DESC LIMIT ?`)
-      .all(limit)
+      .prepare(
+        `SELECT * FROM memories WHERE project_key = ? AND active = 1 ORDER BY salience DESC, hit_count DESC, valid_from_ns DESC LIMIT ?`,
+      )
+      .all(projectKey, limit)
       .map((m) => ({ ...m, active: Boolean(m.active) }));
   }
 
-  getOverview() {
-    const counts = this.sql
+  getOverview(projectKey = "sample") {
+    this.refresh();
+    const reader = this.reader(projectKey);
+    const counts = reader
       .prepare(
         `SELECT
           (SELECT COUNT(*) FROM spans) AS spans,
@@ -1609,36 +2083,42 @@ export class TrajectStore {
           (SELECT COALESCE(SUM(hit_count), 0) FROM memories WHERE active = 1) AS memory_guard_hits`,
       )
       .get();
-    let wasmStats = {};
-    try {
-      wasmStats = this.wasm.stats();
-    } catch {}
-    const tdbBytes = fs.existsSync(this.tdbPath) ? fs.statSync(this.tdbPath).size : 0;
-    const sqliteBytes = fs.existsSync(this.sqlitePath) ? fs.statSync(this.sqlitePath).size : 0;
+    reader.close();
+    const wasmStats = this.wasm.stats();
+    const tdbBytes = fs.existsSync(this.tdbPath)
+      ? fs.statSync(this.tdbPath).size
+      : 0;
+    const sqliteBytes = fs.existsSync(this.sqlitePath)
+      ? fs.statSync(this.sqlitePath).size
+      : 0;
     return {
       engine: `TrajectDB ${this.wasmVersion} (WASM) + SQLite Schema v1.12`,
       wasmVersion: this.wasmVersion,
       remoteSync: remoteSyncEnabled(),
       counts,
+      unscopedLegacy: this.sql
+        .prepare(
+          `SELECT (SELECT COUNT(*) FROM spans WHERE project_key='') AS spans, (SELECT COUNT(*) FROM traces WHERE project_key='') AS traces, (SELECT COUNT(*) FROM scores WHERE trace_id IN (SELECT trace_id FROM spans WHERE project_key='')) AS scores, (SELECT COUNT(*) FROM memories WHERE project_key='') AS memories`,
+        )
+        .get(),
       storage: {
         tdbBytes,
         sqliteBytes,
         merkleNodes: wasmStats.merkle_nodes ?? 0,
-        kvCacheReuseRatio: Number((wasmStats.kv_cache?.kv_cache_reuse_ratio ?? 0).toFixed(3)),
+        kvCacheReuseRatio: Number(
+          (wasmStats.kv_cache?.kv_cache_reuse_ratio ?? 0).toFixed(3),
+        ),
         dedupRatio: Number((wasmStats.dedup?.dedup_ratio ?? 1).toFixed(2)),
         wasmSpans: wasmStats.spans ?? 0,
         wasmMemories: wasmStats.memories ?? 0,
       },
-      traces: this.listTraces(25),
-      branches: this.listBranches(20),
-      memories: this.listMemories(30),
+      traces: this.listTraces(25, projectKey),
+      branches: this.listBranches(20, projectKey),
+      memories: this.listMemories(30, projectKey),
     };
   }
 
   close() {
-    try {
-      this.persistWasm();
-    } catch {}
     try {
       this.wasm.close();
     } catch {}
@@ -1649,25 +2129,28 @@ export class TrajectStore {
   }
 }
 
-export async function openTrajectStore(dir = process.env.TRAJECTDB_DIR || state) {
+export async function openTrajectStore(
+  dir = process.env.TRAJECTDB_DIR || state,
+) {
   const resolved = path.resolve(dir);
   if (storeCache.has(resolved)) return storeCache.get(resolved);
   fs.mkdirSync(resolved, { recursive: true });
-  const sql = new DatabaseSync(path.join(resolved, "trajectdb.sqlite"));
-  initSchema(sql);
   const wasmRt = await getWasmRuntime();
-  const tdbPath = path.join(resolved, "trajectdb.tdb");
-  let wasmDb;
-  if (fs.existsSync(tdbPath)) {
-    try {
-      wasmDb = wasmRt.openBytes(fs.readFileSync(tdbPath));
-    } catch {
-      wasmDb = wasmRt.open();
-    }
-  } else {
-    wasmDb = wasmRt.open();
+  if (storeCache.has(resolved)) return storeCache.get(resolved);
+  const sql = new DatabaseSync(path.join(resolved, "trajectdb.sqlite"));
+  let store;
+  try {
+    initSchema(sql);
+    store = new TrajectStore(
+      resolved,
+      sql,
+      wasmRt,
+      loadSnapshot(wasmRt, path.join(resolved, "trajectdb.tdb")),
+    );
+  } catch (error) {
+    sql.close();
+    throw error;
   }
-  const store = new TrajectStore(resolved, sql, wasmRt, wasmDb);
   storeCache.set(resolved, store);
   return store;
 }

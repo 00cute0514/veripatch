@@ -1499,7 +1499,9 @@ progress {
 }
 .tdb-sql-editor textarea {
   margin-top: 0;
-  font: 12px/1.6 "IBM Plex Mono", monospace;
+  font:
+    12px/1.6 "IBM Plex Mono",
+    monospace;
   min-height: 88px;
 }
 .tdb-sql-bar {
@@ -1634,4 +1636,29 @@ progress {
   .tdb-result-card {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.tdb-consent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.tdb-consent label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tdb-consent input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--blue);
+}
+.tdb-sub,
+.tdb-delta-card em,
+.tdb-trace-item span {
+  overflow-wrap: anywhere;
 }

@@ -95,13 +95,18 @@ export async function decide(review, root, action, reason) {
       JSON.stringify(receipt) + "\n",
       { mode: 0o600 },
     );
-    try {
-      const store = await openTrajectStore();
-      store.recordDecision(report);
-    } catch {}
+    if (report.trajectdb)
+      (await openTrajectStore(review.trajectDir)).recordDecision(report);
     return report;
   } catch (error) {
-    if (report.status === "checking") report.status = "closed";
+    if (report.status === "checking") {
+      report.status = "closed";
+      if (report.trajectdb)
+        (await openTrajectStore(review.trajectDir)).recordDecision({
+          ...report,
+          status: "blocked",
+        });
+    }
     throw error;
   }
 }

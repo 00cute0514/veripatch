@@ -79,6 +79,8 @@ export function startRun(emit) {
       spans.push({
         name,
         spanId: raw.spanId,
+        startNs: String(raw.startTimeUnixNano),
+        endNs: String(raw.endTimeUnixNano),
         start:
           Number(
             BigInt(raw.startTimeUnixNano) -

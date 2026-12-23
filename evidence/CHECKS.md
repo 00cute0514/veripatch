@@ -1,40 +1,47 @@
-# Evidence map
+# VeriPatch verification on 2026-12-23
 
-The workbench uses a trusted local Git checkout. Each review has a trace ID. The 1440 px review, trace and decision captures follow the same proposal. The decision took place after capture. The raw [OTLP records](review.otlp.jsonl) contain the review root, eleven observed operations, and the later human decision linked to that root.
+## One review and its branch
 
-The first [evaluation](v1.json) records a failed build of the verifier. It ran twelve invariant tests plus the selected regression. The [later evaluation](v2.json) also runs the HTTP integration test. Compare verifier behavior on identical inputs with [the cross-check](comparison.json), which runs both algorithms against the current sample. Do not compare elapsed times across those two snapshots.
+[Review](screenshots/review.png), [Trace](screenshots/trace.png), and the [approval sheet](screenshots/approval.png) show the same MER-210 proposal. The [OTLP export](review.otlp.jsonl) contains the root and 12 operations for `e5b9be3901f74717a651347ccf0e5021`. The last operation is the pending human gate. The original suite passed 13 tests and failed one in 487 ms. The patched suite passed all 14 in 403 ms. These are child process times. The spans also include setup and cleanup.
 
-The first verifier accepted every modified citation in that cross-check. The replacement accepted none and retained all twelve unmodified proposals. Those are finite mutation tests. Each evaluation row compares the last proposal to a reference, so a corrected proposal can earn full marks. Use the retry count and trace to audit what happened first.
+The [capture record](trajectdb.json) links the source, fork, guarded review, browser checks, and image digests.
 
-Desktop captures use 1440 by 900 and 1280 by 720. The phone view uses 390 by 844. The browser inspection measured document overflow and also checked child elements with a visible layout box. Scrollable queues, long reviews and expanded rows scroll vertically inside the workspace. Captures use Chromium paint snapshots at scale 1. The approval sheet and backdrop use their original layer order. The screen captures show the local traceAI export and local ai-evaluation results. No hosted dashboard receipt is implied.
+| Observation | Measurement |
+| --- | --- |
+| [Strict branch](screenshots/trajectdb-branch-diff.png) | Branch `br_62ad9e33b7e4` resumed at step 4 and produced trace `b74c7bbaf7e5491b8b5df8e9f4765ca6`. |
+| Restored work | Steps 0 through 3 retained their span IDs, inputs, and outputs. TrajectDB Edge reported 4 reused conversation turns and 1,382 bytes added by message ingestion. File copy volume was unmeasured. |
+| Review outcome | The branch needed 10 steps and one proposal. The original needed 12 steps and two proposals. Incorrect citations fell from one to zero. First-pass verification rose from 0% to 100%, a gain of 100 percentage points. |
+| Runtime scores | The local composite was 100% for both final proposals. Local trajectory quality rose from 80% to 100%. The evaluator was `veripatch-local-v2`. |
+| [SQL console](screenshots/trajectdb-sql.png) | Before the guarded review, failed citations returned 1 row and policy pass rates returned 2 rows. |
+| [Guarded repeat](screenshots/review-memory-guardrail.png) | Trace `4db538bbcfad49abb99d7ad0fdb7a5dd` used the MER-210 warning once. The first proposal passed verification. This repeat has its own suite timings. |
 
-## Local verification on 2026-12-22
+Project counts grew from 1 trace and 12 steps to 3 traces and 33 steps. The WASM node and byte counters cover the entire store, including a separate warm-up project. The screenshots show one browser session. The Evaluations tab reads the separate benchmark below.
 
-We measured wall time from command launch through exit on Windows with Node.js 26.13.0, npm 11.20.0 and Python 3.12.15. These are individual runs. The fresh copy used the installed dependencies and had no runtime state before or after the build.
+## Verification commands
+
+Use the [setup instructions](../README.md) with `VP_OFFLINE=1`. Point `VP_STATE_DIR` and `TRAJECTDB_DIR` at the same new directory for each independent run.
 
 | Command | Result |
 | --- | --- |
-| `npm run build` | 2.984 s in the project and 3.815 s in the fresh copy. Both exited 0 with two ignored lucide-react directives. |
-| `npm run compare` | 1.104 s in the fresh copy, exit 0. The saved 48 rows matched the recorded comparison. |
-| `npm test` | 15.014 s on the final test run, exit 0. All 19 tests passed with none skipped. |
-| `npm run benchmark` | 26.200 s, exit 0. All four local metrics scored 12/12. Nine cases took two attempts and three took one. |
+| `npm run build` | TypeScript and Vite exited 0. Vite ignored two `use client` directives from lucide-react. |
+| `npm run compare` | The [comparison](comparison.json) supplied 36 altered citations and 12 clean controls. The first verifier accepted 36 altered claims. The current verifier accepted none and retained all 12 controls. |
+| `npm test` | Two consecutive runs passed 31 of 31 tests each in 67.031 s and 76.243 s according to the Node test runner. Neither run skipped a test. |
+| `npm run benchmark` | [Python ai-evaluation](v2.json) scored faithfulness, groundedness, compliance, and patch test pass rate at 12/12 each. Nine cases needed a retry. Three passed on the first attempt. |
 
-The loopback responder received two requests for line 7, zero for line 13 before renewed consent and two for line 13 after consent. The responder returned empty proposals to exercise the retry. No paid provider was used. The Vitest parser check used sample summary text.
+The benchmark stored 12 traces, 138 operation spans, and 9 memories. The 132 score rows comprise 48 Python results tagged `Future AGI / ai-evaluation` and 84 runtime values tagged `veripatch-local-v2`. All 138 SQLite start and end timestamps matched OTLP by trace and span ID. No sequential trace pair overlapped. For `LLM -> GUARDRAIL(ERROR) >> LLM`, the SQLite sequence matcher found nine traces and the WASM matcher found zero.
 
-On the phone layout, changing the policy before approval closed the review. Reindexing restored the review flow. The reviewer then rejected the new proposal. In a separate copy, approval changed one line of the billing file. An external file without a trailing newline showed line 1 on both sides of the edit and blank numbers on the two metadata rows.
+The [historical evaluation](v1.json) predates the HTTP integration test. Use the paired mutation comparison for verifier behavior. Neither sample estimates performance on other repositories.
 
-The first loads at `/` and `/audit/` fetched the bundled icon with HTTP 200 and recorded no resource errors. The four views at each of the three sizes had zero document overflow. The browser capture command timed out, so we replayed painted layers at their original positions and checked all 20 screenshot tiles at native resolution. The 13 spans in the published trace and the 138 spans in the benchmark run used the service name `veripatch-agent`.
+## Regression checks
 
-## TrajectDB integration verification on 2026-12-23
+[TrajectDB tests](../tests/trajectdb.test.mjs) exercise live CLI and loopback HTTP requests, including a model responder that repeats the wrong line. They check the request body with the guard off, project isolation, consent, blocked reviews, promotion, decisions, and status codes before streaming. No hosted model or paid judge ran. A separate read of the native span export confirmed one human decision each for approval, rejection, and a blocked write. The three final heads each reconstructed 13 turns ending in the recorded decision.
 
-We embedded Future AGI's official `trajectdb.wasm` (`1.12.0-edge`, Apache-2.0) alongside the TrajectDB v1.12 built-in SQL schema (`spans`, `traces`, `scores`, `branches`, `checkpoints`, `memories`, `memory_edges`, `query_log`) in `node:sqlite`, wired step-level CoW branching, read-only SQL/ATQL querying, and the Failure-to-Memory Guardrail loop across backend, CLI (`cli/traject.mjs`), and React UI (`web/traject.jsx`).
+A late fork at step 11 emitted only the human gate. Another test changed a saved result and confirmed the shared prefix stopped before the change. A server and CLI writing to one directory retained all three conversation heads. Repeating the test on a benchmark copy raised the native span count from 150 to 157 after the CLI branch and to 170 after the server review. A new reader reconstructed all 14 heads after shutdown. Closing a stale reader preserved the snapshot bytes and modification time. Truncating a test snapshot by 20 bytes stopped loading and preserved both the file and a byte-identical backup.
 
-| Command | Result |
-| --- | --- |
-| `npm run build` | `1.86 s` Vite build (`tsc -p sample-enterprise-repo && vite build web`), exit 0. |
-| `npm run compare` | `1.013 s`, exit 0 (`total=36`, `v1=36`, `v2=0`, `controls=12`). |
-| `npm test` | `41.046 s`, exit 0. All `24/24` tests passed (`19` existing + `5` TrajectDB persistence, SQL/ATQL, CoW branching, memory guardrail, CLI/API tests). |
-| `npm run benchmark` | `27.285 s`, exit 0. Future AGI `ai-evaluation` scored `12/12` across all four metrics and persisted `12` traces, `138` spans, `84` scores, and `9` learned memories into `.veripatch/trajectdb.sqlite` and `.veripatch/trajectdb.tdb`. |
-| Headless Playwright 3-viewport & route audit | `/` and `/audit/` both recorded `0` console errors, `0` page errors, and `0` failed requests. All `21/21` view/viewport combinations (`Review`, `Trace`, `TrajectDB-Explorer-Diff`, `TrajectDB-SQL`, `TrajectDB-Memory`, `Review-Guardrail`, `Evaluations` at `1440x900`, `1280x720`, `390x844`) measured `x=0`, `y=0`, `overflow=[]`. |
+A separate migration check converted integer timestamps in a copy of the previous schema. It preserved all original fields across 32 spans, 32 checkpoints, 21 scores, two branches, one memory, and one edge. The WASM file stayed byte-identical. A second conversion retained all 138 spans and 132 scores of the benchmark copy. The automated failure case forced a migration conflict and verified rollback. The CLI reports counts for legacy records without a project. A new review establishes ownership for replay.
 
-Captured TrajectDB query, ATQL, CoW branch diff (`0 B copied`, `4 shared prefix steps`, `1 -> 0` hallucinations, `0% -> 100%` first-pass citation), and memory guardrail interception outputs are stored in [evidence/trajectdb.json](trajectdb.json). All updated desktop captures were inspected as native `1:1` tiles via `slice_1to1.py`.
+## Browser checks
+
+The ego-browser pass covered `/` and `/audit/` at 1440x900, 1280x720, and 390x844 with device scale 1. It checked Review, the approval sheet, Trace, Explorer, Diff, SQL, Memory, the guarded review, and Evaluations. All 54 states had zero document overflow on both axes and zero horizontally overflowing elements. Long content scrolls inside the panels. Switching to the guarded review cleared the old diff on both routes.
+
+All 33 observed HTTP responses returned 200. The browser recorded no console errors, page exceptions, or failed requests. The negative API cases ran separately. We checked all 18 viewport captures as 31 native-resolution tiles from `slice_1to1.py`. The evidence test checks image dimensions and SHA-256 digests. It also checks the matching submission copies and 15 relative links when the local submission folder is present. The browser task closed in a separate round.

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { diffRows } from "./diff.mjs";
+import { count } from "./format.mjs";
 import { TrajectDBView } from "./traject.jsx";
 import {
   GitBranch,
@@ -43,10 +44,12 @@ async function api(input, progress = () => {}) {
     headers: { "content-type": "application/json", "x-veripatch": "review" },
     body: JSON.stringify(input),
   });
-  if (!response.ok)
-    throw Error(
-      "Server refused this request. Open the local workspace directly.",
-    );
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw Object.assign(Error(error.error || "Server refused this request."), {
+      reindex: error.reindex,
+    });
+  }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "",
     last;
@@ -250,17 +253,20 @@ function Evidence({ r, trace, openTraject }) {
           </button>
         </div>
       </div>
-      {r.memoryIntercepted && (
-        <div className="mem-banner">
-          <Brain className="good" />
-          <div>
-            <b>TrajectDB Memory Guardrail intercepted repeat hallucination</b>
-            <span>
-              Pattern <code>{r.memoryInterceptedPattern}</code> blocked before verification (0 hallucinations, 1st-pass verified).
-            </span>
+      {r.memoryIntercepted &&
+        r.attempts[0]?.result.valid &&
+        r.status !== "blocked" && (
+          <div className="mem-banner">
+            <Brain className="good" />
+            <div>
+              <b>Memory guardrail verified on the first attempt</b>
+              <span>
+                The citation matched the source after applying{" "}
+                <code>{r.memoryInterceptedPattern}</code>.
+              </span>
+            </div>
           </div>
-        </div>
-      )}
+        )}
       {r.attempts.map(({ claim: c, result }, i) => (
         <div key={i} className="anchor">
           {result.valid ? (
@@ -413,8 +419,8 @@ function Trace({ r, remote, onForkStep }) {
         </span>
       </div>
       <p>
-        <code>{r.traceId}</code> &nbsp; / &nbsp; {spans.length} spans &nbsp; /
-        &nbsp; {ms(total)}
+        <code>{r.traceId}</code> &nbsp; / &nbsp; {count(spans.length, "span")}{" "}
+        &nbsp; / &nbsp; {ms(total)}
       </p>
       <div className="plot">
         <div className="track axis">
@@ -583,7 +589,10 @@ function Evaluation({ data, run, busy, done, compare }) {
                 </summary>
                 <div className="data">
                   <code>{r.traceId}</code>
-                  <p>{r.attempts} proposal {r.attempts === 1 ? "attempt" : "attempts"}</p>
+                  <p>
+                    {r.attempts} proposal{" "}
+                    {r.attempts === 1 ? "attempt" : "attempts"}
+                  </p>
                   <Results r={r} />
                 </div>
               </details>
@@ -616,7 +625,10 @@ function App() {
     [trust, setTrust] = useState(false),
     [model, consent] = useState(null),
     [memoryGuard, setMemoryGuard] = useState(false),
-    [trajectFocus, setTrajectFocus] = useState({ traceId: "", step: undefined });
+    [trajectFocus, setTrajectFocus] = useState({
+      traceId: "",
+      step: undefined,
+    });
   async function task(fn) {
     setBusy(true);
     fail("");
@@ -639,6 +651,7 @@ function App() {
   }
   function select(f) {
     consent(null);
+    setTrajectFocus({ traceId: "" });
     pick(f);
     report(null);
     go("Review");
@@ -655,6 +668,7 @@ function App() {
   }
   async function review(d, f, overrides = {}) {
     consent(null);
+    setTrajectFocus({ traceId: "" });
     setReason("");
     report(null);
     const useMode = overrides.mode ?? mode;
@@ -682,8 +696,14 @@ function App() {
   }
   function testGuardrailFromMemory(ruleId, failureMode) {
     if (!db) return;
-    const found = db.findings.find((f) => f.rule === ruleId) || db.findings[0];
-    if (!found) return;
+    const found = db.findings.find((f) => f.rule === ruleId);
+    if (!found) return fail("This finding is no longer available.");
+    if ((!db.commerce && !trust) || db.provider !== "local-deterministic") {
+      select(found);
+      setMemoryGuard(true);
+      setMode(failureMode === "citation" ? "clean" : failureMode);
+      return;
+    }
     const targetMode = ["line", "api", "symbol", "clean"].includes(failureMode)
       ? failureMode
       : "line";
@@ -795,7 +815,7 @@ function App() {
             <div className="row meta">
               <button onClick={() => show("index")}>
                 <Braces />
-                {db.catalog.length} files / {db.changes.length} changed
+                {count(db.catalog.length, "file")} / {db.changes.length} changed
                 {db.excluded.length + db.skipped.length > 0
                   ? " / " +
                     (db.excluded.length + db.skipped.length) +
@@ -846,6 +866,11 @@ function App() {
           ) : tab === "TrajectDB" ? (
             <TrajectDBView
               api={api}
+              trust={trust}
+              setTrust={setTrust}
+              onPromote={(policy) =>
+                setMemoryGuard(policy === "memory-guarded")
+              }
               db={db}
               activeTraceId={trajectFocus.traceId || r?.traceId || ""}
               initialForkStep={trajectFocus.step}
@@ -945,7 +970,8 @@ function App() {
                     />
                     Send the diff, quoted line, declaration, file location,
                     rule, calls and retry evidence to {db.provider} for this
-                    review. Up to two requests. Fees may apply.
+                    review. When memory is enabled, project warnings are
+                    included. Up to two requests. Fees may apply.
                   </label>
                 )}
                 {r?.expected ? (

@@ -3,14 +3,23 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { base, state, snapshot, sample } from "./engine/workspace.mjs";
+import {
+  base,
+  state,
+  snapshot,
+  sample,
+  projectKey,
+} from "./engine/workspace.mjs";
 import { index } from "./engine/index.mjs";
 import { decide, newCommerce } from "./engine/approval.mjs";
 import { run, forkAndReplay, PROMPT_POLICIES } from "./engine/agent.mjs";
 import { remote, telemetry } from "./engine/trace.mjs";
 import { provider } from "./engine/model.mjs";
 import { benchmark } from "./evals/run_benchmark.mjs";
-import { openTrajectStore, closeAllTrajectStores } from "./engine/trajectdb.mjs";
+import {
+  openTrajectStore,
+  closeAllTrajectStores,
+} from "./engine/trajectdb.mjs";
 
 const port = Number(process.env.PORT || 4173);
 const prefix =
@@ -30,7 +39,12 @@ function open(root, commerce = false) {
   if (!commerce && ws.bundled) throw Error("Use a fresh commerce copy.");
   const key = randomUUID();
   const db = index(ws);
-  workspaces.set(key, { root: ws.root, commerce });
+  workspaces.set(key, {
+    root: ws.root,
+    commerce,
+    version: ws.version,
+    findings: db.findings,
+  });
   if (workspaces.size > 32) workspaces.delete(workspaces.keys().next().value);
   return {
     ...db,
@@ -45,6 +59,14 @@ function open(root, commerce = false) {
 async function dispatch(input, send) {
   const { op, key, id, mode, version } = input;
   const space = workspaces.get(key);
+  if (key && !space)
+    throw Object.assign(Error("Workspace expired."), { status: 409 });
+  const project = projectKey(space?.root);
+  const scoped = async () => {
+    const store = await openTrajectStore();
+    if (input.traceId) store.checkProject(input.traceId, project);
+    return store;
+  };
   if (op === "index") {
     if (input.fresh === true) return send({ db: open(newCommerce(), true) });
     if (space) return send({ db: open(space.root, space.commerce) });
@@ -62,22 +84,25 @@ async function dispatch(input, send) {
   }
   if (op === "traject_overview") {
     const store = await openTrajectStore();
-    return send({ overview: store.getOverview() });
+    return send({ overview: store.getOverview(project) });
   }
   if (op === "traject_trace") {
-    const store = await openTrajectStore();
+    const store = await scoped();
     const detail = store.getTraceDetail(String(input.traceId || ""));
     if (!detail) throw Error("Trace not found in TrajectDB.");
     return send({ detail });
   }
   if (op === "traject_sql") {
     const store = await openTrajectStore();
-    return send({ query: store.executeQuery(String(input.sql || "")) });
+    return send({
+      query: store.executeQuery(String(input.sql || ""), project),
+    });
   }
   if (op === "traject_memory") {
     const store = await openTrajectStore();
     return send({
       memories: store.recallGuardrails({
+        projectKey: project,
         query: String(input.query || ""),
         rule: String(input.rule || ""),
         topK: Number(input.topK) || 15,
@@ -92,12 +117,14 @@ async function dispatch(input, send) {
           String(input.baseTraceId || ""),
           String(input.targetTraceId || ""),
         );
+    store.checkProject(diff.baseTraceId, project);
+    store.checkProject(diff.targetTraceId, project);
     return send({ diff });
   }
   if (op === "traject_merge") {
     const store = await openTrajectStore();
-    const branch = store.mergeBranch(String(input.branchId || ""));
-    return send({ branch, overview: store.getOverview() });
+    const branch = store.mergeBranch(String(input.branchId || ""), project);
+    return send({ branch, overview: store.getOverview(project) });
   }
   if (op === "decide") {
     const review = reviews.get(input.traceId);
@@ -122,36 +149,61 @@ async function dispatch(input, send) {
       return send({ result, comparison: compare() });
     }
     if (op === "traject_branch") {
-      if (space && !space.commerce && input.trust !== true)
-        throw Error("Confirm the repository is trusted before replaying tests.");
-      const policy = PROMPT_POLICIES.includes(input.promptPolicy)
-        ? input.promptPolicy
-        : "strict-citation";
+      const store = await scoped();
+      const source = store.getTraceDetail(String(input.traceId || ""));
+      if (!source)
+        throw Object.assign(Error("Trace not found."), { status: 404 });
+      if (
+        input.fromStep !== undefined &&
+        (!Number.isSafeInteger(input.fromStep) ||
+          input.fromStep < 0 ||
+          input.fromStep >= source.spans.length)
+      )
+        throw Object.assign(Error("Invalid fork step"), { status: 400 });
+      if (input.trust !== true)
+        throw Object.assign(
+          Error("Confirm repository trust before replaying tests."),
+          { status: 403 },
+        );
+      if (
+        input.modelPolicy !== undefined &&
+        (typeof input.modelPolicy !== "string" ||
+          !input.modelPolicy.trim() ||
+          input.modelPolicy.length > 64)
+      )
+        throw Error("Invalid model name.");
+      const policy = input.promptPolicy ?? "strict-citation";
+      if (!PROMPT_POLICIES.includes(policy)) throw Error("Unknown policy");
+      if (space && space.version !== version)
+        throw Object.assign(Error("Workspace version changed."), {
+          status: 409,
+        });
       const result = await forkAndReplay({
         traceId: String(input.traceId || ""),
         fromStep: input.fromStep,
         promptPolicy: policy,
-        modelPolicy:
-          typeof input.modelPolicy === "string" && input.modelPolicy.trim()
-            ? input.modelPolicy.trim().slice(0, 64)
-            : undefined,
+        model: input.model,
+        currentIndex: space?.findings,
+        modelPolicy: input.modelPolicy?.trim(),
         root: space?.root,
         key,
         version,
         commerce: space?.commerce ?? true,
-        emit: (event) => send({ event }),
+        emit: (event) => {
+          if (event.spans.some((s) => s.name === "Plan repair"))
+            send({ event });
+        },
       });
       if (space && result.review?.report?.traceId) {
         result.review.key = key;
         reviews.set(result.review.report.traceId, result.review);
         if (reviews.size > 32) reviews.delete(reviews.keys().next().value);
       }
-      const store = await openTrajectStore();
       return send({
         branch: result.branch,
         report: result.review.report,
         diff: result.diff,
-        overview: store.getOverview(),
+        overview: store.getOverview(project),
       });
     }
     if (
@@ -161,6 +213,17 @@ async function dispatch(input, send) {
     ) {
       if (!space.commerce && input.trust !== true)
         throw Error("Confirm the repository is trusted before running tests.");
+      if (version !== space.version)
+        throw Object.assign(Error("Workspace version changed."), {
+          status: 409,
+        });
+      if (!space.findings.some((x) => x.id === id))
+        throw Object.assign(Error("Finding not found."), { status: 404 });
+      if (
+        input.promptPolicy !== undefined &&
+        !PROMPT_POLICIES.includes(input.promptPolicy)
+      )
+        throw Error("Unknown policy");
       const review = await run({
         ...space,
         key,
@@ -168,11 +231,15 @@ async function dispatch(input, send) {
         id,
         mode,
         version,
-        promptPolicy: PROMPT_POLICIES.includes(input.promptPolicy)
-          ? input.promptPolicy
-          : "baseline",
-        applyMemoryGuardrail: input.applyMemoryGuardrail === true,
-        emit: (event) => send({ event }),
+        promptPolicy: input.promptPolicy,
+        applyMemoryGuardrail:
+          input.applyMemoryGuardrail === undefined
+            ? undefined
+            : input.applyMemoryGuardrail === true,
+        emit: (event) => {
+          if (event.spans.some((s) => s.name === "Plan repair"))
+            send({ event });
+        },
       });
       review.key = key;
       reviews.set(review.report.traceId, review);
@@ -235,11 +302,16 @@ const server = http.createServer(async (req, res) => {
     req.headers["x-veripatch"] !== "review" ||
     req.headers["content-type"] !== "application/json"
   ) {
-    res.writeHead(403).end();
+    res
+      .writeHead(403, { "content-type": "application/json" })
+      .end(JSON.stringify({ error: "Invalid request origin or headers" }));
     return;
   }
   res.setHeader("Content-Type", "application/x-ndjson");
-  const send = (data) => res.write(JSON.stringify(data) + "\n");
+  const send = (data) =>
+    !res.writableEnded &&
+    !res.destroyed &&
+    res.write(JSON.stringify(data) + "\n");
   try {
     let body = "";
     req.setEncoding("utf8");
@@ -249,6 +321,18 @@ const server = http.createServer(async (req, res) => {
     }
     await dispatch(JSON.parse(body), send);
   } catch (e) {
+    if (!res.headersSent)
+      res.statusCode =
+        e.status ||
+        (/not found|unknown trajectdb table/i.test(e.message)
+          ? 404
+          : /trust|consent/i.test(e.message)
+            ? 403
+            : e.reindex || /already|expired|another review/i.test(e.message)
+              ? 409
+              : /corrupt|database is locked/i.test(e.message)
+                ? 500
+                : 400);
     send({
       reindex: e.reindex,
       error:

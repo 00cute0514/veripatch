@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import { count, points, branchesFor, diffFor } from "./format.mjs";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Database,
   GitBranch,
@@ -53,7 +54,7 @@ const POLICY_OPTIONS = [
   },
   {
     value: "alt-model",
-    label: "alt-model (strict-ast-verifier-v2)",
+    label: "alt-model",
   },
   {
     value: "baseline-v1",
@@ -70,11 +71,11 @@ function buildPresets(traceId) {
     },
     {
       label: "Policy pass rates",
-      sql: "SELECT model, prompt_version, COUNT(*) AS runs, SUM(hallucination_count) AS hallucinations, ROUND(AVG(first_pass_citation) * 100, 1) AS first_pass_pct, ROUND(AVG(fi_eval_score) * 100, 1) AS fi_eval_pct, ROUND(AVG(duration_ms), 1) AS avg_ms FROM traces GROUP BY model, prompt_version ORDER BY first_pass_pct DESC, fi_eval_pct DESC",
+      sql: "SELECT model, prompt_version, COUNT(*) AS runs, SUM(hallucination_count) AS hallucinations, ROUND(AVG(first_pass_citation) * 100, 1) AS first_pass_pct, ROUND(AVG(fi_eval_score) * 100, 1) AS local_pct, ROUND(AVG(duration_ms), 1) AS avg_ms FROM traces GROUP BY model, prompt_version ORDER BY first_pass_pct DESC, local_pct DESC",
     },
     {
       label: "Contract regressions",
-      sql: "SELECT rule_id, COUNT(*) AS runs, SUM(hallucination_count) AS caught, SUM(memory_guard_hits) AS guarded, ROUND(AVG(fi_eval_score) * 100, 1) AS fi_eval_pct FROM traces WHERE rule_id != '' GROUP BY rule_id ORDER BY caught DESC, runs DESC",
+      sql: "SELECT rule_id, COUNT(*) AS runs, SUM(hallucination_count) AS caught, SUM(memory_guard_hits) AS guarded, ROUND(AVG(fi_eval_score) * 100, 1) AS local_pct FROM traces WHERE rule_id != '' GROUP BY rule_id ORDER BY caught DESC, runs DESC",
     },
     {
       label: "ATQL: TRAJECTORY",
@@ -109,7 +110,8 @@ function StepDiffView({ diff, onMerge, busy }) {
             Branch Replay Diff
           </h2>
           <span className="tdb-sub">
-            {br ? br.name : `${shortId(diff.baseTraceId)} vs ${shortId(diff.targetTraceId)}`}
+            {shortId(diff.baseTraceId)} vs {shortId(diff.targetTraceId)} /{" "}
+            {s.evaluator}
           </span>
         </div>
         {br && (
@@ -120,10 +122,7 @@ function StepDiffView({ diff, onMerge, busy }) {
                 Merged into {br.merged_into}
               </span>
             ) : (
-              <button
-                disabled={busy}
-                onClick={() => onMerge(br.branch_id)}
-              >
+              <button disabled={busy} onClick={() => onMerge(br.branch_id)}>
                 <GitMerge />
                 Merge to main
               </button>
@@ -134,17 +133,23 @@ function StepDiffView({ diff, onMerge, busy }) {
 
       <div className="tdb-cow-strip">
         <span>
-          CoW copy <b>{diff.zeroCopy.segmentBytesCopied} B</b>
+          Shared prefix <b>{count(diff.reuse.sharedPrefixSteps, "step")}</b>
         </span>
-        <span>
-          Shared prefix <b>{diff.zeroCopy.sharedPrefixSteps} steps</b>
-        </span>
-        <span>
-          Fork latency <b>{diff.zeroCopy.forkLatencyUs} us</b>
-        </span>
-        <span>
-          Merkle root <code>{shortId(diff.zeroCopy.merkleRoot)}</code>
-        </span>
+        {diff.reuse.reusedPrefixTurns != null && (
+          <span>
+            WASM reused <b>{count(diff.reuse.reusedPrefixTurns, "turn")}</b>
+          </span>
+        )}
+        {diff.reuse.physicalBytesAdded != null && (
+          <span>
+            WASM added <b>{diff.reuse.physicalBytesAdded} B</b>
+          </span>
+        )}
+        {diff.reuse.merkleRoot && (
+          <span>
+            Checkpoint <code>{shortId(diff.reuse.merkleRoot)}</code>
+          </span>
+        )}
       </div>
 
       <div className="tdb-delta-grid">
@@ -157,7 +162,11 @@ function StepDiffView({ diff, onMerge, busy }) {
               {s.hallucinations.target}
             </strong>
           </div>
-          <em className={hallucImproved ? "good" : s.hallucinations.delta > 0 ? "bad" : ""}>
+          <em
+            className={
+              hallucImproved ? "good" : s.hallucinations.delta > 0 ? "bad" : ""
+            }
+          >
             {s.hallucinations.delta === 0
               ? "No change"
               : `${s.hallucinations.delta > 0 ? "+" : ""}${s.hallucinations.delta} ${Math.abs(s.hallucinations.delta) === 1 ? "citation" : "citations"}`}
@@ -169,21 +178,19 @@ function StepDiffView({ diff, onMerge, busy }) {
           <div className="tdb-delta-val">
             <span>{fmtPct(s.firstPassCitation.base)}</span>
             <ArrowRight />
-            <strong className={s.firstPassCitation.target >= 1 ? "good" : "bad"}>
+            <strong
+              className={s.firstPassCitation.target >= 1 ? "good" : "bad"}
+            >
               {fmtPct(s.firstPassCitation.target)}
             </strong>
           </div>
           <em className={firstPassImproved ? "good" : ""}>
-            {s.firstPassCitation.delta > 0
-              ? `+${fmtPct(s.firstPassCitation.delta)} gain`
-              : s.firstPassCitation.delta < 0
-                ? `${fmtPct(s.firstPassCitation.delta)} drop`
-                : "Matched"}
+            {points(s.firstPassCitation.delta)}
           </em>
         </div>
 
         <div className="tdb-delta-card">
-          <span>Future AGI eval</span>
+          <span>Local composite</span>
           <div className="tdb-delta-val">
             <span>{fmtPct(s.fiEvalScore.base)}</span>
             <ArrowRight />
@@ -192,16 +199,21 @@ function StepDiffView({ diff, onMerge, busy }) {
             </strong>
           </div>
           <em className={evalImproved ? "good" : evalRegressed ? "bad" : ""}>
-            Quality {fmtPct(s.trajectoryQuality.base)} → {fmtPct(s.trajectoryQuality.target)}
+            Quality {fmtPct(s.trajectoryQuality.base)} →{" "}
+            {fmtPct(s.trajectoryQuality.target)}
           </em>
         </div>
 
         <div className="tdb-delta-card">
-          <span>Attempts &amp; latency</span>
+          <span>Attempts &amp; run time</span>
           <div className="tdb-delta-val">
             <span>{s.attempts.base}x</span>
             <ArrowRight />
-            <strong className={s.attempts.target <= s.attempts.base ? "good" : "amber"}>
+            <strong
+              className={
+                s.attempts.target <= s.attempts.base ? "good" : "amber"
+              }
+            >
               {s.attempts.target}x
             </strong>
           </div>
@@ -232,15 +244,12 @@ function StepDiffView({ diff, onMerge, busy }) {
           <span>Branched ({s.targetPolicy})</span>
         </div>
         {diff.steps.map((row) => (
-          <div
-            key={row.step}
-            className={"tdb-step-diff-row " + row.diffStatus}
-          >
+          <div key={row.step} className={"tdb-step-diff-row " + row.diffStatus}>
             <div className="tdb-step-tag">
               <code>#{row.step}</code>
               <span className={"tdb-badge " + row.diffStatus}>
                 {row.diffStatus === "shared_prefix"
-                  ? "SHARED 0B"
+                  ? "SHARED"
                   : row.diffStatus.toUpperCase()}
               </span>
             </div>
@@ -286,8 +295,11 @@ function StepDiffView({ diff, onMerge, busy }) {
 }
 
 export function TrajectDBView({
-  api,
+  api: request,
   db,
+  trust,
+  setTrust,
+  onPromote,
   activeTraceId,
   initialForkStep,
   busy,
@@ -301,7 +313,14 @@ export function TrajectDBView({
   const [traceDetail, setTraceDetail] = useState(null);
   const [forkStep, setForkStep] = useState(initialForkStep ?? 4);
   const [policy, setPolicy] = useState("strict-citation");
-  const [activeDiff, setActiveDiff] = useState(null);
+  const [comparison, setActiveDiff] = useState(null);
+  const activeDiff = diffFor(comparison, selectedTraceId);
+  const selection = useRef(0);
+  const [modelName, setModelName] = useState("");
+  const [consent, setConsent] = useState(false);
+  const external = db?.provider !== "local-deterministic";
+  const api = (input) => request({ ...input, key: db?.key });
+  const related = branchesFor(traceDetail?.branches || [], selectedTraceId);
   const [branching, setBranching] = useState(false);
 
   const [sqlText, setSqlText] = useState(buildPresets(activeTraceId)[0].sql);
@@ -327,18 +346,6 @@ export function TrajectDBView({
         setSelectedTraceId(targetTid);
         await loadTrace(targetTid, preferTraceId ? initialForkStep : undefined);
       }
-      if (!activeDiff && ov.branches?.length) {
-        const readyBranch = ov.branches.find((b) => b.fork_trace_id);
-        if (readyBranch) {
-          try {
-            const d = await api({
-              op: "traject_diff",
-              branchId: readyBranch.branch_id,
-            });
-            setActiveDiff(d.diff);
-          } catch {}
-        }
-      }
     } catch (e) {
       onError(e.message);
     }
@@ -346,9 +353,16 @@ export function TrajectDBView({
 
   async function loadTrace(tid, explicitStep) {
     if (!tid) return;
+    const ticket = ++selection.current;
+    setTraceDetail(null);
+    setActiveDiff(null);
+    setConsent(false);
     try {
       const res = await api({ op: "traject_trace", traceId: tid });
+      if (ticket !== selection.current) return;
       setTraceDetail(res.detail);
+      const first = branchesFor(res.detail.branches, tid)[0];
+      if (first) openBranchDiff(first.branch_id);
       if (Number.isInteger(explicitStep)) {
         setForkStep(explicitStep);
       } else {
@@ -383,7 +397,9 @@ export function TrajectDBView({
 
   async function runBranch() {
     if (!selectedTraceId) return;
+    const ticket = ++selection.current;
     setBranching(true);
+    setConsent(false);
     setBusy(true);
     onError("");
     try {
@@ -394,11 +410,28 @@ export function TrajectDBView({
         traceId: selectedTraceId,
         fromStep: Number(forkStep),
         promptPolicy: policy,
-        trust: true,
+        trust,
+        modelPolicy:
+          policy === "alt-model" && external ? modelName.trim() : undefined,
+        model:
+          external && consent
+            ? {
+                provider: db.provider,
+                key: db.key,
+                version: db.version,
+                id: traceDetail.trace.finding_id,
+              }
+            : null,
       });
       setOverview(res.overview);
       setMemories(res.overview?.memories || []);
-      setActiveDiff(res.diff);
+      if (ticket === selection.current) {
+        setTraceDetail((prev) => ({
+          ...prev,
+          branches: [res.branch, ...prev.branches],
+        }));
+        setActiveDiff(res.diff);
+      }
     } catch (e) {
       onError(e.message);
     } finally {
@@ -408,10 +441,11 @@ export function TrajectDBView({
   }
 
   async function openBranchDiff(branchId) {
+    const ticket = ++selection.current;
     onError("");
     try {
       const res = await api({ op: "traject_diff", branchId });
-      setActiveDiff(res.diff);
+      if (ticket === selection.current) setActiveDiff(res.diff);
     } catch (e) {
       onError(e.message);
     }
@@ -423,6 +457,7 @@ export function TrajectDBView({
     try {
       const res = await api({ op: "traject_merge", branchId });
       setOverview(res.overview);
+      onPromote(res.branch.prompt_policy);
       const diffRes = await api({ op: "traject_diff", branchId });
       setActiveDiff(diffRes.diff);
     } catch (e) {
@@ -443,7 +478,9 @@ export function TrajectDBView({
     }
   }
 
-  const presets = buildPresets(selectedTraceId || overview?.traces?.[0]?.trace_id);
+  const presets = buildPresets(
+    selectedTraceId || overview?.traces?.[0]?.trace_id,
+  );
   const counts = overview?.counts || {
     traces: 0,
     spans: 0,
@@ -465,7 +502,8 @@ export function TrajectDBView({
         <div>
           <h1>TrajectDB</h1>
           <p className="tdb-engine-line">
-            {overview?.engine || "TrajectDB 1.12.0-edge (WASM) + SQLite Schema v1.12"}
+            {overview?.engine ||
+              "TrajectDB 1.12.0-edge (WASM) + SQLite Schema v1.12"}
           </p>
         </div>
         <button
@@ -493,7 +531,7 @@ export function TrajectDBView({
           </b>
         </div>
         <div>
-          <span>CoW branches</span>
+          <span>Branches</span>
           <b className="blue">{counts.branches}</b>
         </div>
         <div>
@@ -501,7 +539,7 @@ export function TrajectDBView({
           <b className="good">{counts.memories}</b>
         </div>
         <div>
-          <span>Merkle nodes / .tdb</span>
+          <span>Store nodes / .tdb</span>
           <b>
             {storage.merkleNodes} / {fmtBytes(storage.tdbBytes)}
           </b>
@@ -561,15 +599,13 @@ export function TrajectDBView({
                         (tr.hallucination_count > 0 ? "bad" : "good")
                       }
                     >
-                      {tr.hallucination_count > 0
-                        ? `${tr.hallucination_count} hallucination`
-                        : "0 hallucinations"}
+                      {count(tr.hallucination_count, "hallucination")}
                     </span>
                   </div>
                   <div className="tdb-trace-meta">
                     <span>{tr.prompt_version}</span>
                     <span>{tr.mode}</span>
-                    <span>eval {fmtPct(tr.fi_eval_score)}</span>
+                    <span>local {fmtPct(tr.fi_eval_score)}</span>
                   </div>
                   <div className="tdb-trace-foot">
                     <code>{shortId(tr.trace_id)}</code>
@@ -580,7 +616,8 @@ export function TrajectDBView({
               ))}
               {!(overview?.traces || []).length && (
                 <p className="tdb-empty-note">
-                  Run a review to persist spans and Merkle prefixes into TrajectDB.
+                  Run a review to persist spans and Merkle prefixes into
+                  TrajectDB.
                 </p>
               )}
             </div>
@@ -593,14 +630,53 @@ export function TrajectDBView({
                   <div className="row tdb-pane-head">
                     <h2>
                       <GitBranch />
-                      Step-level CoW branching &amp; replay
+                      Branch from a checkpoint
                     </h2>
                     <code>{shortId(traceDetail.trace.trace_id)}</code>
                   </div>
                   <p className="tdb-hint">
-                    Select any execution step below to fork a zero-copy CoW branch and replay the remaining trajectory under an alternate citation or memory policy.
+                    Replay starts at the selected step. Earlier steps keep their
+                    original results.
                   </p>
 
+                  <div className="tdb-consent">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={trust}
+                        onChange={(e) => setTrust(e.target.checked)}
+                      />{" "}
+                      I trust this repository to run tests.
+                    </label>
+                    {policy === "alt-model" &&
+                      (external ? (
+                        <label>
+                          Alternate model{" "}
+                          <input
+                            value={modelName}
+                            maxLength={64}
+                            onChange={(e) => {
+                              setModelName(e.target.value);
+                              setConsent(false);
+                            }}
+                          />
+                        </label>
+                      ) : (
+                        <span>Offline replay uses local-deterministic.</span>
+                      ))}
+                    {external && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={consent}
+                          onChange={(e) => setConsent(e.target.checked)}
+                        />
+                        Send this finding, code, diff, retry evidence and
+                        enabled project warnings to {db.provider} for this
+                        replay. Up to two requests. Fees may apply.
+                      </label>
+                    )}
+                  </div>
                   <div className="tdb-fork-controls">
                     <label>
                       <span>Fork from step</span>
@@ -612,7 +688,8 @@ export function TrajectDBView({
                       >
                         {traceDetail.spans.map((sp) => (
                           <option key={sp.span_id} value={sp.step_index}>
-                            Step {sp.step_index}: {sp.name} ({sp.citation_verdict})
+                            Step {sp.step_index}: {sp.name} (
+                            {sp.citation_verdict})
                           </option>
                         ))}
                       </select>
@@ -623,33 +700,45 @@ export function TrajectDBView({
                         aria-label="Branch policy"
                         value={policy}
                         disabled={busy || branching}
-                        onChange={(e) => setPolicy(e.target.value)}
+                        onChange={(e) => {
+                          setPolicy(e.target.value);
+                          setConsent(false);
+                        }}
                       >
                         {POLICY_OPTIONS.map((opt) => (
                           <option key={opt.value} value={opt.value}>
-                            {opt.label}
+                            {opt.value === "alt-model" && !external
+                              ? "alt-model (local-deterministic)"
+                              : opt.label}
                           </option>
                         ))}
                       </select>
                     </label>
                     <button
                       className="primary"
-                      disabled={busy || branching}
+                      disabled={
+                        busy ||
+                        branching ||
+                        !trust ||
+                        db.stale ||
+                        traceDetail.trace.version !== db.version ||
+                        traceDetail.spans[forkStep]?.name ===
+                          "Human decision" ||
+                        (external &&
+                          (!consent ||
+                            (policy === "alt-model" && !modelName.trim())))
+                      }
                       onClick={runBranch}
                     >
-                      {branching ? (
-                        <LoaderCircle className="spin" />
-                      ) : (
-                        <Play />
-                      )}
+                      {branching ? <LoaderCircle className="spin" /> : <Play />}
                       Branch &amp; Replay
                     </button>
                   </div>
 
-                  {overview?.branches?.length > 0 && (
+                  {related.length > 0 && (
                     <div className="tdb-branch-pills">
                       <span>Existing branches:</span>
-                      {overview.branches.slice(0, 6).map((b) => (
+                      {related.map((b) => (
                         <button
                           key={b.branch_id}
                           className={
@@ -660,7 +749,8 @@ export function TrajectDBView({
                           onClick={() => openBranchDiff(b.branch_id)}
                         >
                           <GitBranch />
-                          {b.prompt_policy} (#{b.fork_step})
+                          {b.prompt_policy} (#{b.fork_step} /{" "}
+                          {b.branch_id.slice(3, 9)})
                         </button>
                       ))}
                     </div>
@@ -668,8 +758,8 @@ export function TrajectDBView({
 
                   <details className="tdb-step-drawer" open={!activeDiff}>
                     <summary>
-                      Inspect {traceDetail.spans.length} steps &amp; pick fork
-                      point (selected: #{forkStep})
+                      Inspect {count(traceDetail.spans.length, "step")} &amp;
+                      pick fork point (selected: #{forkStep})
                     </summary>
                     <div className="tdb-step-list">
                       {traceDetail.spans.map((sp) => {
@@ -706,7 +796,10 @@ export function TrajectDBView({
               </>
             ) : (
               <section className="tdb-fork-panel">
-                <p>Select a trajectory on the left to inspect steps and create a CoW branch.</p>
+                <p>
+                  Select a trajectory on the left to inspect steps and create a
+                  branch.
+                </p>
               </section>
             )}
           </div>
@@ -769,7 +862,8 @@ export function TrajectDBView({
                   {sqlResult.engine}
                 </span>
                 <code>
-                  {sqlResult.row_count} rows / {sqlResult.elapsed_ms} ms
+                  {count(sqlResult.row_count, "row")} / {sqlResult.elapsed_ms}{" "}
+                  ms
                 </code>
               </div>
               {sqlResult.rows.length > 0 ? (
@@ -779,7 +873,9 @@ export function TrajectDBView({
                       {sqlResult.columns.map((col) => {
                         const val = row[col];
                         const text =
-                          val === null || val === undefined ? "NULL" : String(val);
+                          val === null || val === undefined
+                            ? "NULL"
+                            : String(val);
                         const cls =
                           text === "HALLUCINATION_DETECTED"
                             ? "bad"
@@ -813,19 +909,13 @@ export function TrajectDBView({
             </h2>
             <span className="tdb-pill good">
               <ShieldCheck />
-              {counts.memory_guard_hits} repeat{" "}
-              {counts.memory_guard_hits === 1
-                ? "hallucination"
-                : "hallucinations"}{" "}
-              prevented
+              {count(counts.memory_guard_hits, "verified guardrail hit")}
             </span>
           </div>
           <p className="tdb-hint">
-            Every caught hallucination (<code>HALLUCINATION_DETECTED</code>) is
-            distilled into a procedural memory inside TrajectDB Edge WASM +
-            SQLite. On subsequent runs, enabling the Learned Memory Guardrail
-            queries these memories before verification to intercept repeat
-            mistakes on attempt 1.
+            This project stores failed citations in SQLite and TrajectDB WASM.
+            Enable memory in Review to include matching warnings in the next
+            proposal.
           </p>
 
           <form
@@ -858,7 +948,7 @@ export function TrajectDBView({
                     <code>{m.pattern_key}</code>
                     <span className="tdb-tag blue">{m.tier}</span>
                     <span className="tdb-tag good">
-                      hits: {m.hit_count}
+                      {count(m.hit_count, "hit")}
                     </span>
                   </div>
                   <button
@@ -880,7 +970,9 @@ export function TrajectDBView({
             ))}
             {!memories.length && (
               <p className="tdb-empty-note">
-                No learned failure memories match this query yet. Run a review with Stale line, Deprecated API, or Unknown symbol to populate TrajectDB memory.
+                No learned failure memories match this query yet. Run a review
+                with Stale line, Deprecated API, or Unknown symbol to populate
+                TrajectDB memory.
               </p>
             )}
           </div>
