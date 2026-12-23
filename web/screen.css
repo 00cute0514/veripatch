@@ -457,6 +457,7 @@ article:only-child {
 .controls select {
   font-size: 13px;
   padding: 8px 14px;
+  min-width: 155px;
 }
 .controls button {
   min-height: 36px;
@@ -825,8 +826,13 @@ progress {
   }
   nav button {
     height: 41px;
-    padding: 0 8px;
-    font-size: 13px;
+    padding: 0 5px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  nav button svg {
+    width: 14px;
+    height: 14px;
   }
   .metrics.head {
     display: none;
@@ -954,7 +960,11 @@ progress {
     gap: 8px;
   }
   .controls select {
-    flex: 1;
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .controls button {
+    flex: 1 1 auto;
   }
   .results .row,
   .inspect .row {
@@ -1069,5 +1079,559 @@ progress {
   }
   dialog button.wide {
     margin-top: 12px;
+  }
+}
+
+/* TrajectDB Workbench Integration */
+.inspect-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.guard-on {
+  border-color: var(--good);
+  color: var(--good);
+  background: color-mix(in srgb, var(--good) 12%, var(--panel));
+}
+.mem-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--good) 42%, var(--edge));
+  background: color-mix(in srgb, var(--good) 10%, var(--panel));
+  font-size: 13px;
+}
+.mem-banner b {
+  display: block;
+  color: var(--good);
+  font-weight: 600;
+}
+.mem-banner span {
+  display: block;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.tdb {
+  max-width: 1360px;
+  margin: auto;
+  padding: 24px clamp(16px, 2.2vw, 38px) 32px;
+}
+.tdb-header {
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.tdb-engine-line {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.tdb-stats-bar {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.tdb-stats-bar > div {
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tdb-stats-bar span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.tdb-stats-bar b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.tdb-subtabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--edge);
+  padding-bottom: 12px;
+}
+.tdb-subtabs button {
+  background: var(--panel);
+  color: var(--muted);
+  padding: 8px 13px;
+}
+.tdb-subtabs button.selected {
+  background: var(--sel);
+  border-color: var(--blue);
+  color: var(--blue);
+  font-weight: 600;
+}
+.tdb-explorer {
+  display: grid;
+  grid-template-columns: minmax(250px, 310px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.tdb-list-pane,
+.tdb-fork-panel,
+.tdb-diff,
+.tdb-sql-pane,
+.tdb-mem-pane {
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 16px;
+}
+.tdb-detail-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.tdb-pane-head {
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.tdb-trace-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 620px;
+  overflow-y: auto;
+}
+.tdb-trace-item {
+  width: 100%;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  background: var(--bg);
+  padding: 11px 12px;
+  gap: 6px;
+}
+.tdb-trace-item.selected {
+  background: var(--sel);
+  border-color: var(--blue);
+}
+.tdb-trace-meta,
+.tdb-trace-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--muted);
+}
+.tdb-tag,
+.tdb-pill,
+.tdb-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--raised);
+  color: var(--muted);
+}
+.tdb-tag.good,
+.tdb-pill.good {
+  color: var(--good);
+  background: color-mix(in srgb, var(--good) 14%, var(--panel));
+}
+.tdb-tag.bad {
+  color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 14%, var(--panel));
+}
+.tdb-tag.blue {
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 14%, var(--panel));
+}
+.tdb-hint {
+  font-size: 13px;
+  margin: 0 0 14px;
+  max-width: none;
+}
+.tdb-fork-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 14px;
+}
+.tdb-fork-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.tdb-fork-controls select {
+  width: 100%;
+  background: var(--bg);
+  font-size: 13px;
+}
+.tdb-branch-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.tdb-branch-pills button {
+  padding: 5px 9px;
+  font-size: 12px;
+  background: var(--bg);
+}
+.tdb-branch-pills button.selected {
+  border-color: var(--blue);
+  color: var(--blue);
+  background: var(--sel);
+}
+.tdb-step-drawer {
+  margin-top: 8px;
+}
+.tdb-step-drawer summary {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 6px 2px;
+}
+.tdb-step-drawer .tdb-step-list {
+  margin-top: 8px;
+}
+.tdb-step-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.tdb-step-row {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1.2fr) 82px minmax(0, 1fr) 72px;
+  gap: 8px;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--edge);
+  border-radius: 0;
+  background: var(--bg);
+  padding: 8px 11px;
+  font-size: 12px;
+}
+.tdb-step-row:first-child {
+  border-top: 0;
+}
+.tdb-step-row.selected {
+  background: var(--sel);
+}
+.tdb-kind {
+  font-size: 11px;
+  color: var(--muted);
+}
+.tdb-ms {
+  text-align: right;
+  color: var(--muted);
+}
+.tdb-diff-head {
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.tdb-sub {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.tdb-cow-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--edge);
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 14px;
+}
+.tdb-cow-strip b,
+.tdb-cow-strip code {
+  color: var(--fg);
+  margin-left: 4px;
+}
+.tdb-delta-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.tdb-delta-card {
+  background: var(--bg);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.tdb-delta-card > span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.tdb-delta-val {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 16px;
+}
+.tdb-delta-val svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.tdb-delta-card em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+}
+.tdb-eval-breakdown {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.tdb-eval-chip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.tdb-step-diff-list {
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.tdb-step-diff-row {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--edge);
+  background: var(--bg);
+  font-size: 12px;
+}
+.tdb-step-diff-row.head {
+  border-top: 0;
+  background: var(--raised);
+  color: var(--muted);
+  font-weight: 600;
+}
+.tdb-step-diff-row.shared_prefix {
+  background: color-mix(in srgb, var(--blue) 5%, var(--bg));
+}
+.tdb-step-diff-row.modified {
+  background: color-mix(in srgb, var(--good) 7%, var(--bg));
+}
+.tdb-step-diff-row.eliminated {
+  background: color-mix(in srgb, var(--amber) 7%, var(--bg));
+}
+.tdb-step-tag {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.tdb-badge.shared_prefix {
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 15%, var(--panel));
+}
+.tdb-badge.modified {
+  color: var(--good);
+  background: color-mix(in srgb, var(--good) 15%, var(--panel));
+}
+.tdb-badge.eliminated {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 15%, var(--panel));
+}
+.tdb-badge.added {
+  color: var(--call);
+  background: color-mix(in srgb, var(--call) 15%, var(--panel));
+}
+.tdb-step-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.tdb-step-cell > span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.tdb-none {
+  font-style: italic;
+  color: var(--muted);
+}
+.tdb-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+.tdb-presets button {
+  background: var(--bg);
+  font-size: 12px;
+  padding: 6px 10px;
+}
+.tdb-sql-editor textarea {
+  margin-top: 0;
+  font: 12px/1.6 "IBM Plex Mono", monospace;
+  min-height: 88px;
+}
+.tdb-sql-bar {
+  margin-top: 10px;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.tdb-sql-results {
+  margin-top: 16px;
+}
+.tdb-sql-meta {
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+.tdb-result-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tdb-result-card {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 8px 12px;
+  padding: 11px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  background: var(--bg);
+}
+.tdb-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tdb-kv span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.tdb-kv code {
+  font-size: 12px;
+  word-break: break-word;
+}
+.tdb-mem-search {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.tdb-mem-search .filter {
+  margin: 0;
+  flex: 1;
+  min-width: min(260px, 100%);
+}
+.tdb-mem-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.tdb-mem-card {
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--bg);
+}
+.tdb-mem-card > .row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tdb-mem-card p {
+  margin: 10px 0;
+  font-size: 13px;
+  color: var(--fg);
+  max-width: none;
+}
+.tdb-mem-badges,
+.tdb-mem-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+.tdb-empty-note {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 8px 0;
+}
+@media (max-width: 1080px) {
+  .tdb-stats-bar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .tdb-explorer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tdb-trace-list {
+    max-height: 260px;
+  }
+  .tdb-delta-grid,
+  .tdb-eval-breakdown {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 700px) {
+  .tdb {
+    padding: 16px 14px 24px;
+  }
+  .tdb-stats-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tdb-fork-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tdb-step-row {
+    grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .tdb-step-row .tdb-kind,
+  .tdb-step-row .tdb-ms {
+    display: none;
+  }
+  .tdb-step-diff-row.head {
+    display: none;
+  }
+  .tdb-step-diff-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .tdb-result-card {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

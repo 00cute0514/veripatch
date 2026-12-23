@@ -6,10 +6,11 @@ import { randomUUID } from "node:crypto";
 import { base, state, snapshot, sample } from "./engine/workspace.mjs";
 import { index } from "./engine/index.mjs";
 import { decide, newCommerce } from "./engine/approval.mjs";
-import { run } from "./engine/agent.mjs";
+import { run, forkAndReplay, PROMPT_POLICIES } from "./engine/agent.mjs";
 import { remote, telemetry } from "./engine/trace.mjs";
 import { provider } from "./engine/model.mjs";
 import { benchmark } from "./evals/run_benchmark.mjs";
+import { openTrajectStore, closeAllTrajectStores } from "./engine/trajectdb.mjs";
 
 const port = Number(process.env.PORT || 4173);
 const prefix =
@@ -59,6 +60,45 @@ async function dispatch(input, send) {
       stale: result && result.version !== snapshot(sample).version,
     });
   }
+  if (op === "traject_overview") {
+    const store = await openTrajectStore();
+    return send({ overview: store.getOverview() });
+  }
+  if (op === "traject_trace") {
+    const store = await openTrajectStore();
+    const detail = store.getTraceDetail(String(input.traceId || ""));
+    if (!detail) throw Error("Trace not found in TrajectDB.");
+    return send({ detail });
+  }
+  if (op === "traject_sql") {
+    const store = await openTrajectStore();
+    return send({ query: store.executeQuery(String(input.sql || "")) });
+  }
+  if (op === "traject_memory") {
+    const store = await openTrajectStore();
+    return send({
+      memories: store.recallGuardrails({
+        query: String(input.query || ""),
+        rule: String(input.rule || ""),
+        topK: Number(input.topK) || 15,
+      }),
+    });
+  }
+  if (op === "traject_diff") {
+    const store = await openTrajectStore();
+    const diff = input.branchId
+      ? store.diffBranch(String(input.branchId))
+      : store.diffTrajectories(
+          String(input.baseTraceId || ""),
+          String(input.targetTraceId || ""),
+        );
+    return send({ diff });
+  }
+  if (op === "traject_merge") {
+    const store = await openTrajectStore();
+    const branch = store.mergeBranch(String(input.branchId || ""));
+    return send({ branch, overview: store.getOverview() });
+  }
   if (op === "decide") {
     const review = reviews.get(input.traceId);
     if (!space || !review || review.key !== key)
@@ -81,6 +121,39 @@ async function dispatch(input, send) {
       const result = await benchmark((done) => send({ done }));
       return send({ result, comparison: compare() });
     }
+    if (op === "traject_branch") {
+      if (space && !space.commerce && input.trust !== true)
+        throw Error("Confirm the repository is trusted before replaying tests.");
+      const policy = PROMPT_POLICIES.includes(input.promptPolicy)
+        ? input.promptPolicy
+        : "strict-citation";
+      const result = await forkAndReplay({
+        traceId: String(input.traceId || ""),
+        fromStep: input.fromStep,
+        promptPolicy: policy,
+        modelPolicy:
+          typeof input.modelPolicy === "string" && input.modelPolicy.trim()
+            ? input.modelPolicy.trim().slice(0, 64)
+            : undefined,
+        root: space?.root,
+        key,
+        version,
+        commerce: space?.commerce ?? true,
+        emit: (event) => send({ event }),
+      });
+      if (space && result.review?.report?.traceId) {
+        result.review.key = key;
+        reviews.set(result.review.report.traceId, result.review);
+        if (reviews.size > 32) reviews.delete(reviews.keys().next().value);
+      }
+      const store = await openTrajectStore();
+      return send({
+        branch: result.branch,
+        report: result.review.report,
+        diff: result.diff,
+        overview: store.getOverview(),
+      });
+    }
     if (
       op === "run" &&
       space &&
@@ -95,6 +168,10 @@ async function dispatch(input, send) {
         id,
         mode,
         version,
+        promptPolicy: PROMPT_POLICIES.includes(input.promptPolicy)
+          ? input.promptPolicy
+          : "baseline",
+        applyMemoryGuardrail: input.applyMemoryGuardrail === true,
         emit: (event) => send({ event }),
       });
       review.key = key;
@@ -168,7 +245,7 @@ const server = http.createServer(async (req, res) => {
     req.setEncoding("utf8");
     for await (const chunk of req) {
       body += chunk;
-      if (body.length > 8192) throw Error("Request too large.");
+      if (body.length > 32768) throw Error("Request too large.");
     }
     await dispatch(JSON.parse(body), send);
   } catch (e) {
@@ -187,5 +264,6 @@ server.listen(port, "127.0.0.1", () =>
 );
 process.on("SIGINT", async () => {
   server.close();
+  await closeAllTrajectStores();
   await telemetry.shutdown();
 });

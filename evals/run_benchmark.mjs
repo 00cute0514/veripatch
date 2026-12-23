@@ -14,6 +14,7 @@ import {
 import { index } from "../engine/index.mjs";
 import { run } from "../engine/agent.mjs";
 import { telemetry } from "../engine/trace.mjs";
+import { openTrajectStore, closeAllTrajectStores, computeLocalEvalBreakdown } from "../engine/trajectdb.mjs";
 export function pairs(report) {
   const { expected: e, attempts, after, policy, status } = report;
   const c = attempts.at(-1).claim;
@@ -94,16 +95,47 @@ export async function benchmark(update = () => {}) {
     update(reports.length);
   }
   const { engine, scores } = await score(reports.map(pairs));
-  const rows = reports.map((r, i) => ({
-    rule: r.item.rule,
-    title: r.item.title,
-    mode: r.mode,
-    traceId: r.traceId,
-    attempts: r.attempts.length,
-    before: r.before,
-    after: r.after,
-    ...scores[i],
-  }));
+  const store = await openTrajectStore();
+  const rows = reports.map((r, i) => {
+    const s = scores[i];
+    const localBreakdown = computeLocalEvalBreakdown(r);
+    const finalComposite = Number(
+      ((s.faithfulness + s.groundedness + s.compliance + s.passRate) / 4).toFixed(4),
+    );
+    const trajectoryQuality = Number(
+      (
+        (s.faithfulness +
+          s.groundedness +
+          s.compliance +
+          s.passRate +
+          localBreakdown.firstPassCitation) /
+        5
+      ).toFixed(4),
+    );
+    store.recordEvalScores(
+      r.traceId,
+      r.branch || "main",
+      {
+        ...s,
+        firstPassCitation: localBreakdown.firstPassCitation,
+        finalComposite,
+        trajectoryQuality,
+      },
+      engine,
+      r.item.rule,
+    );
+    return {
+      rule: r.item.rule,
+      title: r.item.title,
+      mode: r.mode,
+      traceId: r.traceId,
+      attempts: r.attempts.length,
+      before: r.before,
+      after: r.after,
+      ...s,
+    };
+  });
+  store.persistWasm();
   const result = {
     verifier: "v2",
     engine,
@@ -150,6 +182,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     )
       process.exitCode = 1;
   } finally {
+    await closeAllTrajectStores();
     await telemetry.shutdown();
   }
 }

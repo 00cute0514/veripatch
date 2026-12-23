@@ -1,13 +1,13 @@
 # VeriPatch
 
-A local code review workbench for **Future AGI Hacks, Track 02, Engineering at enterprise scale**.
+A local code review workbench powered by **Future AGI TrajectDB (`v1.12.0-edge` WASM + SQLite v1.12 schema)**, **traceAI**, and **ai-evaluation** for **Future AGI Hacks, Track 02, Engineering at enterprise scale**.
 
 - **Live Demo Video (2m 40s, 1080p)**: [Watch VeriPatch_Demo_1080p.mp4](https://drive.google.com/file/d/18ZXO63GNk--Zj5TY8JCRDn1WI14U3tXc/view?usp=sharing)
 - **Architecture Pitch Deck (10-slide PDF)**: [View VeriPatch_Pitch_Deck.pdf](https://drive.google.com/file/d/1xfFHC0aNg9tadD72CrD1zzlZPa10osvQ/view?usp=sharing)
 
 We deliberately changed a citation in a billing review from line 7 to line 10,007. The patch passed its selected tests, and our first verifier accepted the false citation.
 
-VeriPatch lets an engineer reproduce this failure, inspect the corrected diff, and decide whether to write one file. It runs with no model key. The included commerce project exercises order submission, tenant permissions, payment replay, rounding, and schema versioning. It uses local HTTP services with in-memory state and no payment provider.
+VeriPatch lets an engineer reproduce this failure, record every agent step and evaluation score in **TrajectDB**, fork a zero-copy step-level branch to compare citation policies side by side, distill caught hallucinations into procedural **Memory Guardrails**, inspect the corrected diff, and decide whether to write one file. It runs locally with no model key. The included commerce project exercises order submission, tenant permissions, payment replay, rounding, and schema versioning. It uses local HTTP services with in-memory state and no payment provider.
 
 ![A protected billing diff, a rejected line and its verified correction](evidence/screenshots/review.png)
 
@@ -24,11 +24,39 @@ npm start
 Open [the local workbench](http://127.0.0.1:4173/). Each page load makes a separate Git working copy in `.veripatch/meridian-*`. In keyless mode it starts a real review of the first finding. To force local execution even with provider credentials in your environment, set `VP_OFFLINE=1` before starting the server.
 
 1. Leave **Stale line** selected. Check the red first citation and the verified line below it. Switch to **Trace** and select the failed verification span.
-2. Return to **Review**. Open **Review decision** to inspect the exact destination, before and after tests, and trace ID. Enter a reason to reject, or approve the edit in this disposable working copy.
-3. After approval, choose **Reindex files**. The changed path appears in the source index and the repaired finding disappears. The workbench never commits an approved edit or pushes a branch.
-4. In **Evaluations**, run the benchmark. It uses the original sample, independent of the review copy. Expand rows to see the individual test outcomes and trace IDs.
+2. Switch to **TrajectDB** (or click **Branch in TrajectDB** inside the Citation Inspector) to inspect persisted spans, run live SQL/ATQL queries, create a zero-copy CoW branch from step 4 (`strict-citation` or `memory-guarded`), and compare original vs branched trajectories side by side.
+3. Open **Memory Guardrails** inside **TrajectDB** and click **Test guardrail in Review** on `MER-210::line` to verify that learned procedural memory intercepts the repeat hallucination before verification (0 hallucinations, 1st-pass verified).
+4. Return to **Review**. Open **Review decision** to inspect the exact destination, before and after tests, and trace ID. Enter a reason to reject, or approve the edit in this disposable working copy.
+5. After approval, choose **Reindex files**. The changed path appears in the source index and the repaired finding disappears. The workbench never commits an approved edit or pushes a branch.
+6. In **Evaluations**, run the benchmark. It uses the original sample, independent of the review copy, and writes all 12 Future AGI `ai-evaluation` scores into TrajectDB. Expand rows to see the individual test outcomes and trace IDs.
 
-The [approval sheet](evidence/screenshots/approval.png), [phone layout](evidence/screenshots/mobile-review.png), and [light theme](evidence/screenshots/eval-1280.png) are captures from the running application.
+The [approval sheet](evidence/screenshots/approval.png), [TrajectDB branch diff](evidence/screenshots/trajectdb-branch-diff.png), [TrajectDB SQL/ATQL console](evidence/screenshots/trajectdb-sql.png), [TrajectDB memory guardrails](evidence/screenshots/trajectdb-memory.png), [memory guardrail interception](evidence/screenshots/review-memory-guardrail.png), [phone layout](evidence/screenshots/mobile-review.png), [phone TrajectDB](evidence/screenshots/mobile-trajectdb.png), and [light theme](evidence/screenshots/eval-1280.png) are captures from the running application.
+
+## TrajectDB integration (official v1.12.0-edge WASM + v1.12 schema)
+
+VeriPatch embeds Future AGI's open-source [TrajectDB](https://github.com/future-agi/trajectdb) (`v1.12.0-edge` Rust WebAssembly runtime in `vendor/trajectdb/trajectdb.wasm`, Apache-2.0) alongside a persistent `node:sqlite` store implementing TrajectDB's built-in table schema (`spans`, `traces`, `scores`, `branches`, `checkpoints`, `memories`, `memory_edges`, `query_log`) under `.veripatch/trajectdb.tdb` and `.veripatch/trajectdb.sqlite`. Setting `TRAJECTDB_URL` also mirrors batches to a live TrajectDB server over `/api/v1/spans/batch`.
+
+1. **Trajectory Recording & SQL/ATQL Search**: Every agent step (`Git snapshot`, `AST index`, `Recall memory`, `Plan repair`, `Propose diff`, `Verify evidence`, `Correct citation`, `Team policy`, `Baseline suite`, `Patched suite`, `Human gate`, `Human decision`) is persisted with `step_index`, `tool_name`, `duration_ms`, `citation_verdict`, `fi_eval_score`, and BLAKE3 Merkle-DAG prefix hashes. Query live data via read-only analytical SQL or TrajectDB ATQL (`SHOW TABLES`, `DESCRIBE spans`, `SHOW TREE`, `SHOW BRANCHES`, `DIFF TRAJECTORIES`, `REPLAY ... FROM STEP`, `RECALL MEMORY`, `WHERE TRAJECTORY '...'`) in the web console or CLI.
+2. **Step-Level CoW Branching & Replay Comparison**: Fork any recorded trajectory from a chosen step with zero-copy prefix sharing (`segment_bytes_copied = 0`), replay the remaining steps under an alternate policy (`strict-citation`, `memory-guarded`, `alt-model`, or quote-only `baseline-v1` control), inspect side-by-side step diffs and Future AGI eval deltas, and merge winning branches into `main`.
+3. **Failure-to-Memory Guardrail Loop**: Every caught `HALLUCINATION_DETECTED` verdict automatically writes a `PROCEDURAL` memory and 1-hop knowledge-graph edge (`guards_rule`) into TrajectDB Edge WASM + SQLite. On subsequent runs, `Recall memory` queries those entries via BM25 + structured matching; enabling **Memory guardrail** intercepts matching repeat failures before verification (reducing hallucinations from 1 to 0 and cutting attempts from 2 to 1).
+
+![TrajectDB Explorer and step-level CoW branch diff](evidence/screenshots/trajectdb-branch-diff.png)
+
+![TrajectDB read-only SQL and ATQL query console](evidence/screenshots/trajectdb-sql.png)
+
+### TrajectDB CLI
+
+```sh
+npm run traject -- stats
+npm run traject -- traces
+npm run traject -- sql "SELECT model, prompt_version, COUNT(*) AS runs, SUM(hallucination_count) AS hallucinations, ROUND(AVG(fi_eval_score)*100,1) AS eval_pct FROM traces GROUP BY model, prompt_version"
+npm run traject -- sql "SELECT trace_id, rule_id FROM traces WHERE TRAJECTORY 'LLM -> GUARDRAIL(ERROR) >> LLM'"
+npm run traject -- branch <trace_id> --step 4 --policy strict-citation
+npm run traject -- diff --branch <branch_id>
+npm run traject -- memory MER-210
+```
+
+Captured live SQL, ATQL, CoW branch diff, and learned memory outputs are recorded in [evidence/trajectdb.json](evidence/trajectdb.json).
 
 ## Run the official local evaluator
 

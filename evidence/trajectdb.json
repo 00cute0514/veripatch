@@ -1,0 +1,1046 @@
+{
+  "generatedAt": "2026-12-23T01:51:10.412Z",
+  "engine": "TrajectDB 1.12.0-edge (WASM) + SQLite Schema v1.12",
+  "counts": {
+    "spans": 361,
+    "traces": 35,
+    "scores": 247,
+    "branches": 3,
+    "memories": 12,
+    "hallucinations": 21,
+    "memory_guard_hits": 3
+  },
+  "storage": {
+    "tdbBytes": 84156,
+    "sqliteBytes": 1044480,
+    "merkleNodes": 122,
+    "kvCacheReuseRatio": 0.237,
+    "dedupRatio": 3.25,
+    "wasmSpans": 370,
+    "wasmMemories": 12
+  },
+  "queries": {
+    "failedCitations": {
+      "engine": "TrajectDB SQL",
+      "sql": "SELECT trace_id, step_index, rule_id, file_path, model, prompt_version, citation_verdict, status_message, duration_ms FROM spans WHERE citation_verdict = 'HALLUCINATION_DETECTED' ORDER BY start_ns DESC LIMIT 15",
+      "columns": [
+        "trace_id",
+        "step_index",
+        "rule_id",
+        "file_path",
+        "model",
+        "prompt_version",
+        "citation_verdict",
+        "status_message",
+        "duration_ms"
+      ],
+      "rows": [
+        {
+          "trace_id": "2bf8b219eb1c4203894d7eac9885eb67",
+          "step_index": 5,
+          "rule_id": "MER-210",
+          "file_path": "src/billing/pricing.ts",
+          "model": "local-deterministic",
+          "prompt_version": "baseline",
+          "citation_verdict": "HALLUCINATION_DETECTED",
+          "status_message": "Line does not match the source anchor",
+          "duration_ms": 0.042
+        },
+        {
+          "trace_id": "d882c2a424f444e5937044bca07bc310",
+          "step_index": 5,
+          "rule_id": "MER-210",
+          "file_path": "src/billing/pricing.ts",
+          "model": "local-deterministic",
+          "prompt_version": "baseline",
+          "citation_verdict": "HALLUCINATION_DETECTED",
+          "status_message": "Line does not match the source anchor",
+          "duration_ms": 0.041
+        },
+        {
+          "trace_id": "f77da3993d1f43b5a50d39269ac89c4f",
+          "step_index": 5,
+          "rule_id": "LANG",
+          "file_path": "value.py",
+          "model": "local-deterministic",
+          "prompt_version": "baseline",
+          "citation_verdict": "HALLUCINATION_DETECTED",
+          "status_message": "API is absent from the patched syntax tree",
+          "duration_ms": 0.016
+        },
+        {
+          "trace_id": "22243b032815447d91fe011b033c4b64",
+          "step_index": 5,
+          "rule_id": "MER-211",
+          "file_path": "src/billing/pricing.ts",
+          "model": "local-deterministic",
+          "prompt_version": "baseline",
+          "citation_verdict": "HALLUCINATION_DETECTED",
+          "status_message": "API is absent from the patched syntax tree",
+          "duration_ms": 0.016
+        },
+        {
+          "trace_id": "34958365ea774b61bc95cc41da946de1",
+          "step_index": 5,
+          "rule_id": "MER-210",
+          "file_path": "src/billing/pricing.ts",
+          "model": "local-deterministic",
+          "prompt_version": "baseline",
+          "citation_verdict": "HALLUCINATION_DETECTED",
+          "status_message": "API is absent from the patched syntax tree",
+          "duration_ms": 0.015
+        },
+        {
+          "trace_id": "7686cd87af6e463b8bdb7386b90d95cb",
+          "step_index": 5,
+          "rule_id": "MER-210",
+          "file_path": "src/billing/pricing.ts",
+          "model": "local-deterministic",
+          "prompt_version": "baseline",
+          "citation_verdict": "HALLUCINATION_DETECTED",
+          "status_message": "API is absent from the patched syntax tree",
+          "duration_ms": 0.053
+        },
+        {
+          "trace_id": "4f2fcd5cea224222bc60713f1659b6f0",
+          "step_index": 7,
+          "rule_id": "MER-210",
+          "file_path": "src/billing/pricing.ts",
+          "model": "local-openai",
+          "prompt_version": "baseline",
+          "citation_verdict": "HALLUCINATION_DETECTED",
+          "status_message": "Unexpected proposal fields",
+          "duration_ms": 0.025
+        },
+        {
+          "trace_id": "4f2fcd5cea224222bc60713f1659b6f0",
+          "step_index": 5,
+          "rule_id": "MER-210",
+          "file_path": "src/billing/pricing.ts",
+          "model": "local-openai",
+          "prompt_version": "baseline",
+          "citation_verdict": "HALLUCINATION_DETECTED",
+          "status_message": "Unexpected proposal fields",
+          "duration_ms": 0.055
+        },
+        {
+          "trace_id": "630e51b0a45940ce81b993181018406e",
+          "step_index": 5,
+          "rule_id": "MER-210",
+          "file_path": "src/billing/pricing.ts",
+          "model": "local-deterministic",
+          "prompt_version": "baseline",
+          "citation_verdict": "HALLUCINATION_DETECTED",
+          "status_message": "Line does not match the source anchor",
+          "duration_ms": 0.065
+        },
+        {
+          "trace_id": "3daffb501fca421082b4cead9563b304",
+          "step_index": 5,
+          "rule_id": "MER-210",
+          "file_path": "src/billing/pricing.ts",
+          "model": "local-deterministic",
+          "prompt_version": "baseline",
+          "citation_verdict": "HALLUCINATION_DETECTED",
+          "status_message": "Line does not match the source anchor",
+          "duration_ms": 0.044
+        },
+        {
+          "trace_id": "b4c12303bd3e458bae4db8a6e15b9ec8",
+          "step_index": 5,
+          "rule_id": "MER-210",
+          "file_path": "src/billing/pricing.ts",
+          "model": "local-deterministic",
+          "prompt_version": "baseline",
+          "citation_verdict": "HALLUCINATION_DETECTED",
+          "status_message": "Line does not match the source anchor",
+          "duration_ms": 0.049
+        },
+        {
+          "trace_id": "8b6473a33c9e4a72a382b444be0e8fdc",
+          "step_index": 5,
+          "rule_id": "MER-210",
+          "file_path": "src/billing/pricing.ts",
+          "model": "local-deterministic",
+          "prompt_version": "baseline",
+          "citation_verdict": "HALLUCINATION_DETECTED",
+          "status_message": "Line does not match the source anchor",
+          "duration_ms": 0.045
+        },
+        {
+          "trace_id": "1749f95603d440f0845754ea62044b7c",
+          "step_index": 5,
+          "rule_id": "MER-220",
+          "file_path": "src/orders/rules.ts",
+          "model": "local-deterministic",
+          "prompt_version": "baseline",
+          "citation_verdict": "HALLUCINATION_DETECTED",
+          "status_message": "Symbol does not own this line",
+          "duration_ms": 0.013
+        },
+        {
+          "trace_id": "79a009729ce740a5a06f9550bd41dccc",
+          "step_index": 5,
+          "rule_id": "MER-219",
+          "file_path": "src/orders/rules.ts",
+          "model": "local-deterministic",
+          "prompt_version": "baseline",
+          "citation_verdict": "HALLUCINATION_DETECTED",
+          "status_message": "API is absent from the patched syntax tree",
+          "duration_ms": 0.015
+        },
+        {
+          "trace_id": "7490c356b803439cb5d8d2f7319f9377",
+          "step_index": 5,
+          "rule_id": "MER-218",
+          "file_path": "src/orders/rules.ts",
+          "model": "local-deterministic",
+          "prompt_version": "baseline",
+          "citation_verdict": "HALLUCINATION_DETECTED",
+          "status_message": "Line does not match the source anchor",
+          "duration_ms": 0.015
+        }
+      ],
+      "row_count": 15,
+      "elapsed_ms": 0.559
+    },
+    "policyPassRates": {
+      "engine": "TrajectDB SQL",
+      "sql": "SELECT model, prompt_version, COUNT(*) AS runs, SUM(hallucination_count) AS hallucinations, ROUND(AVG(first_pass_citation) * 100, 1) AS first_pass_pct, ROUND(AVG(fi_eval_score) * 100, 1) AS fi_eval_pct, ROUND(AVG(duration_ms), 1) AS avg_ms FROM traces GROUP BY model, prompt_version ORDER BY first_pass_pct DESC",
+      "columns": [
+        "model",
+        "prompt_version",
+        "runs",
+        "hallucinations",
+        "first_pass_pct",
+        "fi_eval_pct",
+        "avg_ms"
+      ],
+      "rows": [
+        {
+          "model": "local-deterministic",
+          "prompt_version": "strict-citation",
+          "runs": 3,
+          "hallucinations": 0,
+          "first_pass_pct": 100,
+          "fi_eval_pct": 100,
+          "avg_ms": 2157.1
+        },
+        {
+          "model": "local-deterministic",
+          "prompt_version": "baseline",
+          "runs": 25,
+          "hallucinations": 19,
+          "first_pass_pct": 24,
+          "fi_eval_pct": 100,
+          "avg_ms": 2032.9
+        },
+        {
+          "model": "local-openai",
+          "prompt_version": "baseline",
+          "runs": 7,
+          "hallucinations": 2,
+          "first_pass_pct": 0,
+          "fi_eval_pct": 0,
+          "avg_ms": 183.6
+        }
+      ],
+      "row_count": 3,
+      "elapsed_ms": 1.142
+    },
+    "atqlTrajectoryMatch": {
+      "engine": "TrajectDB ATQL+WASM",
+      "sql": "SELECT trace_id, rule_id, prompt_version, hallucination_count, ROUND(fi_eval_score * 100, 1) AS eval_pct FROM traces WHERE TRAJECTORY 'LLM -> GUARDRAIL(ERROR) >> LLM'",
+      "columns": [
+        "trace_id",
+        "rule_id",
+        "prompt_version",
+        "hallucination_count",
+        "eval_pct"
+      ],
+      "rows": [
+        {
+          "trace_id": "1749f95603d440f0845754ea62044b7c",
+          "rule_id": "MER-220",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "22243b032815447d91fe011b033c4b64",
+          "rule_id": "MER-211",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "2bf8b219eb1c4203894d7eac9885eb67",
+          "rule_id": "MER-210",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "34958365ea774b61bc95cc41da946de1",
+          "rule_id": "MER-210",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "3daffb501fca421082b4cead9563b304",
+          "rule_id": "MER-210",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "4f2fcd5cea224222bc60713f1659b6f0",
+          "rule_id": "MER-210",
+          "prompt_version": "baseline",
+          "hallucination_count": 2,
+          "eval_pct": 0
+        },
+        {
+          "trace_id": "57311fa77c51463da7e4e9dd83ea21ea",
+          "rule_id": "MER-210",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "630e51b0a45940ce81b993181018406e",
+          "rule_id": "MER-210",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "6f8778b51c7e4d1da12fed58f0e762ae",
+          "rule_id": "MER-214",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "7490c356b803439cb5d8d2f7319f9377",
+          "rule_id": "MER-218",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "7686cd87af6e463b8bdb7386b90d95cb",
+          "rule_id": "MER-210",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "79a009729ce740a5a06f9550bd41dccc",
+          "rule_id": "MER-219",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "8b6473a33c9e4a72a382b444be0e8fdc",
+          "rule_id": "MER-210",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "8bbe29db4e584600ad9fd7a909613484",
+          "rule_id": "MER-211",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "9aea9f8faf5445e88ce5bdfe325a9381",
+          "rule_id": "MER-215",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "b4c12303bd3e458bae4db8a6e15b9ec8",
+          "rule_id": "MER-210",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "c2f5e3002f334d5f8daf3a80a261388d",
+          "rule_id": "MER-216",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "d882c2a424f444e5937044bca07bc310",
+          "rule_id": "MER-210",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "f331bb4501c643349bb3b1eb64a3330d",
+          "rule_id": "MER-212",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        },
+        {
+          "trace_id": "f77da3993d1f43b5a50d39269ac89c4f",
+          "rule_id": "LANG",
+          "prompt_version": "baseline",
+          "hallucination_count": 1,
+          "eval_pct": 100
+        }
+      ],
+      "row_count": 20,
+      "elapsed_ms": 1.849
+    },
+    "atqlRecallMemory": {
+      "engine": "TrajectDB WASM+SQL",
+      "sql": "RECALL MEMORY 'MER-210' LIMIT 5",
+      "columns": [
+        "memory_id",
+        "tier",
+        "rule_id",
+        "failure_mode",
+        "salience",
+        "bm25_score",
+        "hit_count",
+        "content"
+      ],
+      "rows": [
+        {
+          "memory_id": "mem_db00babab28e",
+          "tier": "PROCEDURAL",
+          "rule_id": "MER-210",
+          "failure_mode": "line",
+          "salience": 1,
+          "bm25_score": 0.02048,
+          "hit_count": 3,
+          "content": "[MER-210] src/billing/pricing.ts:7 (rebate) guardrail for line: Line does not match the source anchor. Never repeat (rejected line 10007 vs anchor 7); anchor exact line 7, symbol rebate, calls [\"Math.round\"]."
+        },
+        {
+          "memory_id": "mem_13b783386b14",
+          "tier": "PROCEDURAL",
+          "rule_id": "MER-210",
+          "failure_mode": "api",
+          "salience": 0.95,
+          "bm25_score": 0.02016,
+          "hit_count": 0,
+          "content": "[MER-210] src/billing/pricing.ts:7 (rebate) guardrail for api: API is absent from the patched syntax tree. Never repeat (rejected APIs [\"Math.roundLegacy\"] vs allowed [\"Math.round\"]); anchor exact line 7, symbol rebate, calls [\"Math.round\"]."
+        },
+        {
+          "memory_id": "mem_b661e5f99b6e",
+          "tier": "PROCEDURAL",
+          "rule_id": "MER-210",
+          "failure_mode": "citation",
+          "salience": 0.95,
+          "bm25_score": 0.02082,
+          "hit_count": 0,
+          "content": "[MER-210] src/billing/pricing.ts:7 (rebate) guardrail for citation: Unexpected proposal fields. Never repeat (Unexpected proposal fields); anchor exact line 7, symbol rebate, calls [\"Math.round\"]."
+        }
+      ],
+      "row_count": 3,
+      "elapsed_ms": 2.951
+    }
+  },
+  "branchDiff": {
+    "baseTraceId": "d882c2a424f444e5937044bca07bc310",
+    "targetTraceId": "e0e52ff07cdd42a29d975d5c3f86e045",
+    "branch": {
+      "branch_id": "br_e097654cf976",
+      "name": "fork/mer-210-s4-strict-citation-114aa4",
+      "parent": "main",
+      "source_trace_id": "d882c2a424f444e5937044bca07bc310",
+      "fork_trace_id": "e0e52ff07cdd42a29d975d5c3f86e045",
+      "fork_step": 4,
+      "prompt_policy": "strict-citation",
+      "model_policy": "local-deterministic",
+      "description": "CoW fork from d882c2a424 at step 4 (strict-citation)",
+      "merkle_root": "6ccb43defb4c844f0c4d9ffaf44ec280a92ab4e4c7a8e95fb2159f815c70d72f",
+      "segment_bytes_copied": 0,
+      "shared_prefix_steps": 4,
+      "fork_latency_us": 253,
+      "merged_into": "",
+      "merged_ns": null,
+      "created_ns": "1797990657346000000"
+    },
+    "forkStep": 4,
+    "zeroCopy": {
+      "segmentBytesCopied": 0,
+      "sharedPrefixSteps": 4,
+      "forkLatencyUs": 253,
+      "merkleRoot": "6ccb43defb4c844f0c4d9ffaf44ec280a92ab4e4c7a8e95fb2159f815c70d72f"
+    },
+    "summary": {
+      "ruleId": "MER-210",
+      "filePath": "src/billing/pricing.ts",
+      "basePolicy": "baseline",
+      "targetPolicy": "strict-citation",
+      "baseModel": "local-deterministic",
+      "targetModel": "local-deterministic",
+      "hallucinations": {
+        "base": 1,
+        "target": 0,
+        "delta": -1
+      },
+      "firstPassCitation": {
+        "base": 0,
+        "target": 1,
+        "delta": 1
+      },
+      "fiEvalScore": {
+        "base": 1,
+        "target": 1,
+        "delta": 0
+      },
+      "trajectoryQuality": {
+        "base": 0.8,
+        "target": 1,
+        "delta": 0.2
+      },
+      "attempts": {
+        "base": 2,
+        "target": 1,
+        "delta": -1
+      },
+      "durationMs": {
+        "base": 1984.58,
+        "target": 1963.56,
+        "delta": -21.02
+      },
+      "memoryGuardHits": {
+        "base": 0,
+        "target": 0
+      },
+      "metrics": {
+        "faithfulness": {
+          "base": 1,
+          "target": 1
+        },
+        "groundedness": {
+          "base": 1,
+          "target": 1
+        },
+        "compliance": {
+          "base": 1,
+          "target": 1
+        },
+        "passRate": {
+          "base": 1,
+          "target": 1
+        }
+      }
+    },
+    "steps": [
+      {
+        "step": 0,
+        "diffStatus": "shared_prefix",
+        "zeroCopyShared": true,
+        "base": {
+          "spanId": "6375988535be4a1d",
+          "name": "Git snapshot",
+          "kind": "TOOL",
+          "tool": "git.snapshot",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 171.677,
+          "message": "Git snapshot: pass"
+        },
+        "target": {
+          "spanId": "2fd82cc14fba42a3",
+          "name": "Git snapshot",
+          "kind": "TOOL",
+          "tool": "git.snapshot",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 161.444,
+          "message": "Git snapshot: pass"
+        }
+      },
+      {
+        "step": 1,
+        "diffStatus": "shared_prefix",
+        "zeroCopyShared": true,
+        "base": {
+          "spanId": "da73204f607f464f",
+          "name": "AST index",
+          "kind": "TOOL",
+          "tool": "ast.index",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 5.264,
+          "message": "AST index: pass"
+        },
+        "target": {
+          "spanId": "c6c479854e3748bc",
+          "name": "AST index",
+          "kind": "TOOL",
+          "tool": "ast.index",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 4.025,
+          "message": "AST index: pass"
+        }
+      },
+      {
+        "step": 2,
+        "diffStatus": "shared_prefix",
+        "zeroCopyShared": true,
+        "base": {
+          "spanId": "93fe205a74974eac",
+          "name": "Recall memory",
+          "kind": "RETRIEVER",
+          "tool": "trajectdb.recall",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 4.971,
+          "message": "Recall memory: pass"
+        },
+        "target": {
+          "spanId": "1df0a2b937734b59",
+          "name": "Recall memory",
+          "kind": "RETRIEVER",
+          "tool": "trajectdb.recall",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 0.463,
+          "message": "Recall memory: pass"
+        }
+      },
+      {
+        "step": 3,
+        "diffStatus": "shared_prefix",
+        "zeroCopyShared": true,
+        "base": {
+          "spanId": "06bbea34d1534046",
+          "name": "Plan repair",
+          "kind": "TOOL",
+          "tool": "patch.plan",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 0.511,
+          "message": "Plan repair: pass"
+        },
+        "target": {
+          "spanId": "4de40b366e164dca",
+          "name": "Plan repair",
+          "kind": "TOOL",
+          "tool": "patch.plan",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 1.056,
+          "message": "Plan repair: pass"
+        }
+      },
+      {
+        "step": 4,
+        "diffStatus": "identical",
+        "zeroCopyShared": false,
+        "base": {
+          "spanId": "c47f31fa56504217",
+          "name": "Propose diff",
+          "kind": "LLM",
+          "tool": "model.propose",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 0.186,
+          "message": "Propose diff: pass"
+        },
+        "target": {
+          "spanId": "3a5d4ebef28647ec",
+          "name": "Propose diff",
+          "kind": "LLM",
+          "tool": "model.propose",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 0.031,
+          "message": "Propose diff: pass"
+        }
+      },
+      {
+        "step": 5,
+        "diffStatus": "modified",
+        "zeroCopyShared": false,
+        "base": {
+          "spanId": "3f735cbfee2247ec",
+          "name": "Verify evidence",
+          "kind": "GUARDRAIL",
+          "tool": "citation.verify",
+          "verdict": "HALLUCINATION_DETECTED",
+          "status": "ERROR",
+          "durationMs": 0.041,
+          "message": "Line does not match the source anchor"
+        },
+        "target": {
+          "spanId": "78de205c83674ebf",
+          "name": "Verify evidence",
+          "kind": "GUARDRAIL",
+          "tool": "citation.verify",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 0.036,
+          "message": "Line, symbol and diff verified"
+        }
+      },
+      {
+        "step": 6,
+        "diffStatus": "modified",
+        "zeroCopyShared": false,
+        "base": {
+          "spanId": "52cdfadd42e14955",
+          "name": "Correct citation",
+          "kind": "LLM",
+          "tool": "model.propose",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 0.439,
+          "message": "Correct citation: pass"
+        },
+        "target": {
+          "spanId": "8a4d512e535d4a25",
+          "name": "Team policy",
+          "kind": "GUARDRAIL",
+          "tool": "policy.check",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 0.008,
+          "message": "Team policy: pass"
+        }
+      },
+      {
+        "step": 7,
+        "diffStatus": "modified",
+        "zeroCopyShared": false,
+        "base": {
+          "spanId": "be22f6219d7147d0",
+          "name": "Verify evidence",
+          "kind": "GUARDRAIL",
+          "tool": "citation.verify",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 0.05,
+          "message": "Line, symbol and diff verified"
+        },
+        "target": {
+          "spanId": "83784ad2ca5d4cd5",
+          "name": "Baseline suite",
+          "kind": "TOOL",
+          "tool": "test.baseline",
+          "verdict": "failed",
+          "status": "ERROR",
+          "durationMs": 846.1,
+          "message": "Baseline suite: failed"
+        }
+      },
+      {
+        "step": 8,
+        "diffStatus": "modified",
+        "zeroCopyShared": false,
+        "base": {
+          "spanId": "1305f76e06ea489f",
+          "name": "Team policy",
+          "kind": "GUARDRAIL",
+          "tool": "policy.check",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 0.028,
+          "message": "Team policy: pass"
+        },
+        "target": {
+          "spanId": "9a54411a70164fd9",
+          "name": "Patched suite",
+          "kind": "TOOL",
+          "tool": "test.patched",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 950.38,
+          "message": "Patched suite: pass"
+        }
+      },
+      {
+        "step": 9,
+        "diffStatus": "modified",
+        "zeroCopyShared": false,
+        "base": {
+          "spanId": "3bcb644a1e8849fb",
+          "name": "Baseline suite",
+          "kind": "TOOL",
+          "tool": "test.baseline",
+          "verdict": "failed",
+          "status": "ERROR",
+          "durationMs": 884.541,
+          "message": "Baseline suite: failed"
+        },
+        "target": {
+          "spanId": "83944ee6bb804496",
+          "name": "Human gate",
+          "kind": "GUARDRAIL",
+          "tool": "human.gate",
+          "verdict": "pending",
+          "status": "OK",
+          "durationMs": 0.017,
+          "message": "Human gate: pending"
+        }
+      },
+      {
+        "step": 10,
+        "diffStatus": "eliminated",
+        "zeroCopyShared": false,
+        "base": {
+          "spanId": "9d04d3d514f64b1a",
+          "name": "Patched suite",
+          "kind": "TOOL",
+          "tool": "test.patched",
+          "verdict": "pass",
+          "status": "OK",
+          "durationMs": 916.812,
+          "message": "Patched suite: pass"
+        },
+        "target": null
+      },
+      {
+        "step": 11,
+        "diffStatus": "eliminated",
+        "zeroCopyShared": false,
+        "base": {
+          "spanId": "c697807100f94c33",
+          "name": "Human gate",
+          "kind": "GUARDRAIL",
+          "tool": "human.gate",
+          "verdict": "pending",
+          "status": "OK",
+          "durationMs": 0.063,
+          "message": "Human gate: pending"
+        },
+        "target": null
+      }
+    ]
+  },
+  "learnedMemories": [
+    {
+      "memory_id": "mem_db00babab28e",
+      "tier": "PROCEDURAL",
+      "user_id": "veripatch",
+      "agent_name": "veripatch-agent",
+      "rule_id": "MER-210",
+      "file_path": "src/billing/pricing.ts",
+      "symbol": "rebate",
+      "failure_mode": "line",
+      "pattern_key": "MER-210::line",
+      "confidence": 1,
+      "salience": 1,
+      "valid_from_ns": "1797990669705000000",
+      "active": true,
+      "hit_count": 3,
+      "source_trace_id": "2bf8b219eb1c4203894d7eac9885eb67",
+      "content": "[MER-210] src/billing/pricing.ts:7 (rebate) guardrail for line: Line does not match the source anchor. Never repeat (rejected line 10007 vs anchor 7); anchor exact line 7, symbol rebate, calls [\"Math.round\"]."
+    },
+    {
+      "memory_id": "mem_536a6495a0d4",
+      "tier": "PROCEDURAL",
+      "user_id": "veripatch",
+      "agent_name": "veripatch-agent",
+      "rule_id": "MER-211",
+      "file_path": "src/billing/pricing.ts",
+      "symbol": "payable",
+      "failure_mode": "api",
+      "pattern_key": "MER-211::api",
+      "confidence": 1,
+      "salience": 0.95,
+      "valid_from_ns": "1797990629688000000",
+      "active": true,
+      "hit_count": 0,
+      "source_trace_id": "22243b032815447d91fe011b033c4b64",
+      "content": "[MER-211] src/billing/pricing.ts:13 (payable) guardrail for api: API is absent from the patched syntax tree. Never repeat (rejected APIs [\"Math.roundLegacy\"] vs allowed [\"Math.max\"]); anchor exact line 13, symbol payable, calls [\"Math.max\"]."
+    },
+    {
+      "memory_id": "mem_13b783386b14",
+      "tier": "PROCEDURAL",
+      "user_id": "veripatch",
+      "agent_name": "veripatch-agent",
+      "rule_id": "MER-210",
+      "file_path": "src/billing/pricing.ts",
+      "symbol": "rebate",
+      "failure_mode": "api",
+      "pattern_key": "MER-210::api",
+      "confidence": 1,
+      "salience": 0.95,
+      "valid_from_ns": "1797990626943000000",
+      "active": true,
+      "hit_count": 0,
+      "source_trace_id": "34958365ea774b61bc95cc41da946de1",
+      "content": "[MER-210] src/billing/pricing.ts:7 (rebate) guardrail for api: API is absent from the patched syntax tree. Never repeat (rejected APIs [\"Math.roundLegacy\"] vs allowed [\"Math.round\"]); anchor exact line 7, symbol rebate, calls [\"Math.round\"]."
+    },
+    {
+      "memory_id": "mem_b661e5f99b6e",
+      "tier": "PROCEDURAL",
+      "user_id": "veripatch",
+      "agent_name": "veripatch-agent",
+      "rule_id": "MER-210",
+      "file_path": "src/billing/pricing.ts",
+      "symbol": "rebate",
+      "failure_mode": "citation",
+      "pattern_key": "MER-210::citation",
+      "confidence": 1,
+      "salience": 0.95,
+      "valid_from_ns": "1797990622218000000",
+      "active": true,
+      "hit_count": 0,
+      "source_trace_id": "4f2fcd5cea224222bc60713f1659b6f0",
+      "content": "[MER-210] src/billing/pricing.ts:7 (rebate) guardrail for citation: Unexpected proposal fields. Never repeat (Unexpected proposal fields); anchor exact line 7, symbol rebate, calls [\"Math.round\"]."
+    },
+    {
+      "memory_id": "mem_98145414a985",
+      "tier": "PROCEDURAL",
+      "user_id": "veripatch",
+      "agent_name": "veripatch-agent",
+      "rule_id": "LANG",
+      "file_path": "value.py",
+      "symbol": "empty",
+      "failure_mode": "api",
+      "pattern_key": "LANG::api",
+      "confidence": 1,
+      "salience": 0.92,
+      "valid_from_ns": "1797990633684000000",
+      "active": true,
+      "hit_count": 0,
+      "source_trace_id": "f77da3993d1f43b5a50d39269ac89c4f",
+      "content": "[LANG] value.py:5 (empty) guardrail for api: API is absent from the patched syntax tree. Never repeat (rejected APIs [\"Math.roundLegacy\"] vs allowed []); anchor exact line 5, symbol empty, calls []."
+    },
+    {
+      "memory_id": "mem_40d281d1c5c1",
+      "tier": "PROCEDURAL",
+      "user_id": "veripatch",
+      "agent_name": "veripatch-agent",
+      "rule_id": "MER-220",
+      "file_path": "src/orders/rules.ts",
+      "symbol": "retryDelay",
+      "failure_mode": "symbol",
+      "pattern_key": "MER-220::symbol",
+      "confidence": 1,
+      "salience": 0.92,
+      "valid_from_ns": "1797990314991000000",
+      "active": true,
+      "hit_count": 0,
+      "source_trace_id": "1749f95603d440f0845754ea62044b7c",
+      "content": "[MER-220] src/orders/rules.ts:17 (retryDelay) guardrail for symbol: Symbol does not own this line. Never repeat (rejected symbol retryDelayLegacy vs enclosing retryDelay); anchor exact line 17, symbol retryDelay, calls [\"Math.min\"]."
+    },
+    {
+      "memory_id": "mem_f504efe36be9",
+      "tier": "PROCEDURAL",
+      "user_id": "veripatch",
+      "agent_name": "veripatch-agent",
+      "rule_id": "MER-219",
+      "file_path": "src/orders/rules.ts",
+      "symbol": "reserve",
+      "failure_mode": "api",
+      "pattern_key": "MER-219::api",
+      "confidence": 1,
+      "salience": 0.92,
+      "valid_from_ns": "1797990313058000000",
+      "active": true,
+      "hit_count": 0,
+      "source_trace_id": "79a009729ce740a5a06f9550bd41dccc",
+      "content": "[MER-219] src/orders/rules.ts:13 (reserve) guardrail for api: API is absent from the patched syntax tree. Never repeat (rejected APIs [\"Math.roundLegacy\"] vs allowed [\"cents\"]); anchor exact line 13, symbol reserve, calls [\"cents\"]."
+    },
+    {
+      "memory_id": "mem_34f6967da8b1",
+      "tier": "PROCEDURAL",
+      "user_id": "veripatch",
+      "agent_name": "veripatch-agent",
+      "rule_id": "MER-218",
+      "file_path": "src/orders/rules.ts",
+      "symbol": "canCancel",
+      "failure_mode": "line",
+      "pattern_key": "MER-218::line",
+      "confidence": 1,
+      "salience": 0.92,
+      "valid_from_ns": "1797990311151000000",
+      "active": true,
+      "hit_count": 0,
+      "source_trace_id": "7490c356b803439cb5d8d2f7319f9377",
+      "content": "[MER-218] src/orders/rules.ts:8 (canCancel) guardrail for line: Line does not match the source anchor. Never repeat (rejected line 10008 vs anchor 8); anchor exact line 8, symbol canCancel, calls []."
+    },
+    {
+      "memory_id": "mem_ef62f8ad83bd",
+      "tier": "PROCEDURAL",
+      "user_id": "veripatch",
+      "agent_name": "veripatch-agent",
+      "rule_id": "MER-216",
+      "file_path": "src/auth/access.ts",
+      "symbol": "refreshDue",
+      "failure_mode": "symbol",
+      "pattern_key": "MER-216::symbol",
+      "confidence": 1,
+      "salience": 0.92,
+      "valid_from_ns": "1797990307419000000",
+      "active": true,
+      "hit_count": 0,
+      "source_trace_id": "c2f5e3002f334d5f8daf3a80a261388d",
+      "content": "[MER-216] src/auth/access.ts:13 (refreshDue) guardrail for symbol: Symbol does not own this line. Never repeat (rejected symbol refreshDueLegacy vs enclosing refreshDue); anchor exact line 13, symbol refreshDue, calls []."
+    },
+    {
+      "memory_id": "mem_01cc1ab2f33e",
+      "tier": "PROCEDURAL",
+      "user_id": "veripatch",
+      "agent_name": "veripatch-agent",
+      "rule_id": "MER-215",
+      "file_path": "src/auth/access.ts",
+      "symbol": "canSettle",
+      "failure_mode": "api",
+      "pattern_key": "MER-215::api",
+      "confidence": 1,
+      "salience": 0.92,
+      "valid_from_ns": "1797990305414000000",
+      "active": true,
+      "hit_count": 0,
+      "source_trace_id": "9aea9f8faf5445e88ce5bdfe325a9381",
+      "content": "[MER-215] src/auth/access.ts:9 (canSettle) guardrail for api: API is absent from the patched syntax tree. Never repeat (rejected APIs [\"Math.roundLegacy\"] vs allowed []); anchor exact line 9, symbol canSettle, calls []."
+    },
+    {
+      "memory_id": "mem_62b54b0d8d17",
+      "tier": "PROCEDURAL",
+      "user_id": "veripatch",
+      "agent_name": "veripatch-agent",
+      "rule_id": "MER-214",
+      "file_path": "src/auth/access.ts",
+      "symbol": "isActive",
+      "failure_mode": "line",
+      "pattern_key": "MER-214::line",
+      "confidence": 1,
+      "salience": 0.92,
+      "valid_from_ns": "1797990303442000000",
+      "active": true,
+      "hit_count": 0,
+      "source_trace_id": "6f8778b51c7e4d1da12fed58f0e762ae",
+      "content": "[MER-214] src/auth/access.ts:4 (isActive) guardrail for line: Line does not match the source anchor. Never repeat (rejected line 10004 vs anchor 4); anchor exact line 4, symbol isActive, calls []."
+    },
+    {
+      "memory_id": "mem_f1a11098a590",
+      "tier": "PROCEDURAL",
+      "user_id": "veripatch",
+      "agent_name": "veripatch-agent",
+      "rule_id": "MER-212",
+      "file_path": "src/billing/pricing.ts",
+      "symbol": "withinLimit",
+      "failure_mode": "symbol",
+      "pattern_key": "MER-212::symbol",
+      "confidence": 1,
+      "salience": 0.92,
+      "valid_from_ns": "1797990299076000000",
+      "active": true,
+      "hit_count": 0,
+      "source_trace_id": "f331bb4501c643349bb3b1eb64a3330d",
+      "content": "[MER-212] src/billing/pricing.ts:17 (withinLimit) guardrail for symbol: Symbol does not own this line. Never repeat (rejected symbol withinLimitLegacy vs enclosing withinLimit); anchor exact line 17, symbol withinLimit, calls [\"cents\",\"cents\"]."
+    }
+  ]
+}

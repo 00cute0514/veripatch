@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { diffRows } from "./diff.mjs";
+import { TrajectDBView } from "./traject.jsx";
 import {
   GitBranch,
   GitPullRequest,
@@ -12,6 +13,8 @@ import {
   ScanLine,
   Activity,
   Table2,
+  Database,
+  Brain,
   Search,
   ShieldCheck,
   FileCode2,
@@ -228,7 +231,7 @@ function Diff({ r }) {
     </section>
   );
 }
-function Evidence({ r, trace }) {
+function Evidence({ r, trace, openTraject }) {
   return (
     <section className="inspect">
       <div className="row">
@@ -236,11 +239,28 @@ function Evidence({ r, trace }) {
           <ScanLine />
           Citation inspector
         </h2>
-        <button onClick={trace}>
-          View trace
-          <ChevronRight />
-        </button>
+        <div className="inspect-actions">
+          <button onClick={openTraject}>
+            <GitBranch />
+            Branch in TrajectDB
+          </button>
+          <button onClick={trace}>
+            View trace
+            <ChevronRight />
+          </button>
+        </div>
       </div>
+      {r.memoryIntercepted && (
+        <div className="mem-banner">
+          <Brain className="good" />
+          <div>
+            <b>TrajectDB Memory Guardrail intercepted repeat hallucination</b>
+            <span>
+              Pattern <code>{r.memoryInterceptedPattern}</code> blocked before verification (0 hallucinations, 1st-pass verified).
+            </span>
+          </div>
+        </div>
+      )}
       {r.attempts.map(({ claim: c, result }, i) => (
         <div key={i} className="anchor">
           {result.valid ? (
@@ -373,7 +393,7 @@ function Gate({ r, open, refresh }) {
     </div>
   );
 }
-function Trace({ r, remote }) {
+function Trace({ r, remote, onForkStep }) {
   const spans = r?.spans || [];
   const [active, set] = useState(null);
   if (!spans.length) return <p>Run a review to inspect its spans.</p>;
@@ -381,6 +401,7 @@ function Trace({ r, remote }) {
     spans.find((s) => s.spanId === active) ||
     spans.find((s) => s.verdict === "HALLUCINATION_DETECTED") ||
     spans.at(-1);
+  const currentIdx = Math.max(0, spans.indexOf(current));
   const total = Math.max(...spans.map((s) => s.start + s.ms), 0.01);
   return (
     <div className="trace">
@@ -442,7 +463,15 @@ function Trace({ r, remote }) {
       <section className="detail">
         <div className="row">
           <h2>{current.name}</h2>
-          <code>{current.spanId}</code>
+          <div className="inspect-actions">
+            {onForkStep && (
+              <button onClick={() => onForkStep(r.traceId, currentIdx)}>
+                <GitBranch />
+                Fork from step {currentIdx}
+              </button>
+            )}
+            <code>{current.spanId}</code>
+          </div>
         </div>
         {Object.entries(current.attributes).map(([key, v]) => (
           <div className="pair" key={key}>
@@ -585,7 +614,9 @@ function App() {
   const [reason, setReason] = useState(""),
     [folder, location] = useState(""),
     [trust, setTrust] = useState(false),
-    [model, consent] = useState(null);
+    [model, consent] = useState(null),
+    [memoryGuard, setMemoryGuard] = useState(false),
+    [trajectFocus, setTrajectFocus] = useState({ traceId: "", step: undefined });
   async function task(fn) {
     setBusy(true);
     fail("");
@@ -622,18 +653,21 @@ function App() {
     if (d.commerce && d.findings.length && d.provider === "local-deterministic")
       await review(d, d.findings[0]);
   }
-  async function review(d, f) {
+  async function review(d, f, overrides = {}) {
     consent(null);
     setReason("");
     report(null);
+    const useMode = overrides.mode ?? mode;
+    const useGuard = overrides.applyMemoryGuardrail ?? memoryGuard;
     const res = await api(
       {
         op: "run",
         id: f.id,
         key: d.key,
-        mode,
+        mode: useMode,
         version: d.version,
         trust,
+        applyMemoryGuardrail: useGuard,
         model: d.provider === "local-deterministic" ? null : model,
       },
       (part) => {
@@ -641,6 +675,28 @@ function App() {
       },
     );
     report(res.report);
+  }
+  function openTrajectFor(traceId, step) {
+    setTrajectFocus({ traceId: traceId || r?.traceId || "", step });
+    go("TrajectDB");
+  }
+  function testGuardrailFromMemory(ruleId, failureMode) {
+    if (!db) return;
+    const found = db.findings.find((f) => f.rule === ruleId) || db.findings[0];
+    if (!found) return;
+    const targetMode = ["line", "api", "symbol", "clean"].includes(failureMode)
+      ? failureMode
+      : "line";
+    setMode(targetMode);
+    setMemoryGuard(true);
+    pick(found);
+    go("Review");
+    task(() =>
+      review(db, found, {
+        mode: targetMode,
+        applyMemoryGuardrail: true,
+      }),
+    );
   }
   useEffect(() => {
     task(async () => {
@@ -696,6 +752,7 @@ function App() {
           {[
             ["Review", GitPullRequest],
             ["Trace", Activity],
+            ["TrajectDB", Database],
             ["Evaluations", Table2],
           ].map(([name, I]) => (
             <button
@@ -730,11 +787,11 @@ function App() {
         </div>
       )}
       <div className="body">
-        {db && tab !== "Evaluations" && (
+        {db && tab !== "Evaluations" && tab !== "TrajectDB" && (
           <Queue db={db} item={item} select={select} busy={busy} />
         )}
         <main key={tab + (item?.id || "")}>
-          {db && tab !== "Evaluations" && (
+          {db && tab !== "Evaluations" && tab !== "TrajectDB" && (
             <div className="row meta">
               <button onClick={() => show("index")}>
                 <Braces />
@@ -758,23 +815,26 @@ function App() {
               </span>
             </div>
           )}
-          {db && tab !== "Evaluations" && db.findings.length > 0 && (
-            <select
-              className="mobile"
-              aria-label="Finding"
-              value={item.id}
-              disabled={busy}
-              onChange={(e) =>
-                select(db.findings.find((f) => f.id === e.target.value))
-              }
-            >
-              {db.findings.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.rule} / {f.title}
-                </option>
-              ))}
-            </select>
-          )}
+          {db &&
+            tab !== "Evaluations" &&
+            tab !== "TrajectDB" &&
+            db.findings.length > 0 && (
+              <select
+                className="mobile"
+                aria-label="Finding"
+                value={item.id}
+                disabled={busy}
+                onChange={(e) =>
+                  select(db.findings.find((f) => f.id === e.target.value))
+                }
+              >
+                {db.findings.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.rule} / {f.title}
+                  </option>
+                ))}
+              </select>
+            )}
           {tab === "Evaluations" ? (
             <Evaluation
               data={data}
@@ -783,8 +843,19 @@ function App() {
               done={done}
               compare={comparison}
             />
+          ) : tab === "TrajectDB" ? (
+            <TrajectDBView
+              api={api}
+              db={db}
+              activeTraceId={trajectFocus.traceId || r?.traceId || ""}
+              initialForkStep={trajectFocus.step}
+              busy={busy}
+              setBusy={setBusy}
+              onError={fail}
+              onTestGuardrail={testGuardrailFromMemory}
+            />
           ) : tab === "Trace" ? (
-            <Trace r={r} remote={db?.remote} />
+            <Trace r={r} remote={db?.remote} onForkStep={openTrajectFor} />
           ) : item ? (
             <div className="review">
               <article>
@@ -818,6 +889,16 @@ function App() {
                     <option value="api">Deprecated API</option>
                     <option value="symbol">Unknown symbol</option>
                   </select>
+                  <button
+                    type="button"
+                    className={memoryGuard ? "guard-on" : ""}
+                    aria-pressed={memoryGuard}
+                    disabled={busy}
+                    onClick={() => setMemoryGuard(!memoryGuard)}
+                  >
+                    <Brain />
+                    Memory guardrail {memoryGuard ? "ON" : "OFF"}
+                  </button>
                   <button
                     className="primary"
                     disabled={
@@ -870,7 +951,11 @@ function App() {
                 {r?.expected ? (
                   <>
                     <Diff r={r} />
-                    <Evidence r={r} trace={() => go("Trace")} />
+                    <Evidence
+                      r={r}
+                      trace={() => go("Trace")}
+                      openTraject={() => openTrajectFor(r.traceId)}
+                    />
                   </>
                 ) : (
                   <section className="preview">

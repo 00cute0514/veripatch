@@ -10,6 +10,7 @@ import {
   state,
 } from "./workspace.mjs";
 import { verify } from "./proposal.mjs";
+import { openTrajectStore } from "./trajectdb.mjs";
 
 export function newCommerce(
   root = fs.mkdtempSync(path.join(state, "meridian-")),
@@ -94,6 +95,10 @@ export async function decide(review, root, action, reason) {
       JSON.stringify(receipt) + "\n",
       { mode: 0o600 },
     );
+    try {
+      const store = await openTrajectStore();
+      store.recordDecision(report);
+    } catch {}
     return report;
   } catch (error) {
     if (report.status === "checking") report.status = "closed";
